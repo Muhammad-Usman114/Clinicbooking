@@ -1,0 +1,1 @@
+"""ClinicBook project package."""

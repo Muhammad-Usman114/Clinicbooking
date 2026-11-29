@@ -1,0 +1,21 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+*.sqlite3
+
+# Environment
+.env
+.env.local
+
+# Node
+node_modules/
+.next/
+out/
+dist/
+
+# OS / editors
+.DS_Store
+.idea/
+.vscode/

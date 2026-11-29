@@ -1,0 +1,118 @@
+from django.db import models
+from django.contrib.auth import get_user_model
+
+User = get_user_model()
+
+
+class Speciality(models.Model):
+    """Table 1: medical speciality, e.g. Cardiology, Dermatology."""
+
+    name = models.CharField(max_length=100, unique=True)
+    description = models.TextField(blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        verbose_name_plural = "specialities"
+
+    def __str__(self):
+        return self.name
+
+
+class Clinic(models.Model):
+    """Table 2: a clinic / hospital branch where doctors practise."""
+
+    name = models.CharField(max_length=200)
+    city = models.CharField(max_length=100)
+    address = models.TextField(blank=True)
+    phone = models.CharField(max_length=20, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    def __str__(self):
+        return f"{self.name} ({self.city})"
+
+
+class Doctor(models.Model):
+    """Table 3: doctor profile, linked to a user account and a speciality."""
+
+    user = models.OneToOneField(User, on_delete=models.CASCADE, related_name="doctor_profile")
+    speciality = models.ForeignKey(Speciality, on_delete=models.PROTECT, related_name="doctors")
+    clinic = models.ForeignKey(Clinic, on_delete=models.SET_NULL, null=True, blank=True, related_name="doctors")
+    qualification = models.CharField(max_length=200, blank=True)
+    experience_years = models.PositiveIntegerField(default=0)
+    fee = models.DecimalField(max_digits=8, decimal_places=2, default=0)
+    bio = models.TextField(blank=True)
+    is_available = models.BooleanField(default=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    def __str__(self):
+        return f"Dr. {self.user.get_full_name() or self.user.username}"
+
+
+class Patient(models.Model):
+    """Table 4: patient profile, linked to a user account."""
+
+    user = models.OneToOneField(User, on_delete=models.CASCADE, related_name="patient_profile")
+    date_of_birth = models.DateField(null=True, blank=True)
+    phone = models.CharField(max_length=20, blank=True)
+    city = models.CharField(max_length=100, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    def __str__(self):
+        return self.user.get_full_name() or self.user.username
+
+
+class TimeSlot(models.Model):
+    """Table 5: a bookable time slot for one doctor on one date."""
+
+    doctor = models.ForeignKey(Doctor, on_delete=models.CASCADE, related_name="time_slots")
+    date = models.DateField()
+    start_time = models.TimeField()
+    end_time = models.TimeField()
+    is_booked = models.BooleanField(default=False)
+
+    class Meta:
+        unique_together = ("doctor", "date", "start_time")
+        ordering = ["date", "start_time"]
+
+    def __str__(self):
+        return f"{self.doctor} {self.date} {self.start_time}"
+
+
+class Appointment(models.Model):
+    """Table 6: one booked appointment between a patient and a doctor."""
+
+    STATUS_CHOICES = [
+        ("booked", "Booked"),
+        ("completed", "Completed"),
+        ("cancelled", "Cancelled"),
+        ("no_show", "No show"),
+    ]
+
+    patient = models.ForeignKey(Patient, on_delete=models.CASCADE, related_name="appointments")
+    doctor = models.ForeignKey(Doctor, on_delete=models.CASCADE, related_name="appointments")
+    slot = models.OneToOneField(TimeSlot, on_delete=models.PROTECT, related_name="appointment")
+    status = models.CharField(max_length=20, choices=STATUS_CHOICES, default="booked")
+    reason = models.CharField(max_length=255, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+
+    def __str__(self):
+        return f"{self.patient} with {self.doctor} on {self.slot.date}"
+
+
+class Review(models.Model):
+    """Table 7: patient review of a doctor after a completed appointment."""
+
+    doctor = models.ForeignKey(Doctor, on_delete=models.CASCADE, related_name="reviews")
+    patient = models.ForeignKey(Patient, on_delete=models.CASCADE, related_name="reviews")
+    appointment = models.OneToOneField(
+        Appointment, on_delete=models.SET_NULL, null=True, blank=True, related_name="review"
+    )
+    rating = models.PositiveSmallIntegerField()
+    comment = models.TextField(blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    def __str__(self):
+        return f"{self.rating}/5 for {self.doctor} by {self.patient}"
