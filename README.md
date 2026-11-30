@@ -17,15 +17,18 @@ clinicbooking/
   frontend/   Next.js 14 TypeScript app (App Router)
 ```
 
-## Day 1 status
+## Day 2 status
 
-Day 1 is setup only. Backend models, admin, health endpoint and JWT-ready
-settings are in place. Frontend has the shared layout, deep-teal theme and
-all 8 routes as working pages. Home page uses sample doctor data, clearly
-labelled as sample. No real appointments are booked yet.
+Day 2 wires the frontend to the real Django API. Home, find-doctors and
+doctor detail pages fetch doctors from `/api/doctors/` (with speciality and
+city filters); the booking page fetches real TimeSlots from `/api/slots/`
+for the chosen doctor and date, showing available vs booked states. Seed
+data comes from `python manage.py seed_demo_data`: 6 specialities, 3 clinics,
+6 doctors and hourly slots for 3 days. No sample doctor data is used anywhere
+now. The deep-teal theme is unchanged.
 
-Day 2 will add: real doctor list API wired to the frontend, doctor detail
-from the API, and the booking slot picker backed by TimeSlot data.
+Day 3 will add: real appointment booking against the API, patient reviews,
+and doctor/admin dashboards.
 
 ## Backend setup
 

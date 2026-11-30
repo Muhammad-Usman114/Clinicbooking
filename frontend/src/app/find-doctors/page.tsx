@@ -1,31 +1,40 @@
 import DoctorCard from "@/components/DoctorCard";
-import { sampleDoctors } from "@/data/doctors";
+import { fetchDoctors, toCardDoctor } from "@/lib/api";
 
-export default function FindDoctorsPage({
+export const dynamic = "force-dynamic";
+
+export default async function FindDoctorsPage({
   searchParams,
 }: {
   searchParams: { speciality?: string; location?: string; date?: string };
 }) {
-  const filtered = sampleDoctors.filter((d) => {
-    if (searchParams.speciality && d.speciality !== searchParams.speciality) return false;
-    if (searchParams.location && !d.city.toLowerCase().includes(searchParams.location.toLowerCase())) return false;
-    return true;
-  });
+  let doctors: Awaited<ReturnType<typeof fetchDoctors>> = [];
+  let apiDown = false;
+  try {
+    doctors = await fetchDoctors({
+      speciality: searchParams.speciality || undefined,
+      city: searchParams.location || undefined,
+    });
+  } catch {
+    apiDown = true;
+  }
   return (
     <div className="container page">
       <h1>Find doctors</h1>
-      <p className="sample-note">Sample data: filters run over sample doctors on Day 1. Live API search arrives on Day 2.</p>
+      {apiDown ? (
+        <p className="sample-note">The clinic API is not reachable right now. Start the Django backend and refresh to see live doctor data.</p>
+      ) : null}
       {searchParams.speciality || searchParams.location || searchParams.date ? (
         <p>Showing results for {searchParams.speciality || "all specialities"}
           {searchParams.location ? ` in ${searchParams.location}` : ""}
           {searchParams.date ? ` on ${searchParams.date}` : ""}.</p>
       ) : null}
       <div className="grid">
-        {filtered.map((doctor) => (
-          <DoctorCard key={doctor.id} doctor={doctor} />
+        {doctors.map((doctor) => (
+          <DoctorCard key={doctor.id} doctor={toCardDoctor(doctor)} />
         ))}
       </div>
-      {filtered.length === 0 ? <p>No doctors match those filters yet.</p> : null}
+      {!apiDown && doctors.length === 0 ? <p>No doctors match those filters yet.</p> : null}
     </div>
   );
 }

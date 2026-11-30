@@ -1,12 +1,19 @@
 "use client";
 
-import { useState } from "react";
-import { specialities } from "@/data/doctors";
+import { useEffect, useState } from "react";
+import { fetchSpecialities } from "@/lib/api";
 
 export default function SearchBar() {
   const [speciality, setSpeciality] = useState("");
   const [location, setLocation] = useState("");
   const [date, setDate] = useState("");
+  const [specialities, setSpecialities] = useState<string[]>([]);
+
+  useEffect(() => {
+    fetchSpecialities()
+      .then((data) => setSpecialities(data.map((s) => s.name)))
+      .catch(() => setSpecialities([]));
+  }, []);
 
   return (
     <form

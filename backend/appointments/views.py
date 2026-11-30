@@ -22,17 +22,46 @@ class SpecialityViewSet(viewsets.ReadOnlyModelViewSet):
 
 
 class DoctorViewSet(viewsets.ReadOnlyModelViewSet):
-    """Day 1: read-only list/detail. Booking and creation arrive on Day 2+."""
+    """Read-only list/detail, backed by real Doctor rows (Day 2).
 
-    queryset = Doctor.objects.select_related("speciality", "clinic", "user").filter(is_available=True)
+    Filters: ?speciality=<speciality name> &city=<clinic city, partial match>.
+    """
+
     serializer_class = DoctorSerializer
     permission_classes = [permissions.AllowAny]
 
+    def get_queryset(self):
+        queryset = Doctor.objects.select_related(
+            "speciality", "clinic", "user"
+        ).filter(is_available=True).order_by("id")
+        speciality = self.request.query_params.get("speciality")
+        if speciality:
+            queryset = queryset.filter(speciality__name__iexact=speciality)
+        city = self.request.query_params.get("city")
+        if city:
+            queryset = queryset.filter(clinic__city__icontains=city)
+        return queryset
+
 
 class TimeSlotViewSet(viewsets.ReadOnlyModelViewSet):
-    queryset = TimeSlot.objects.select_related("doctor").filter(is_booked=False)
+    """All slots for a doctor/date, booked and available.
+
+    Filters: ?doctor=<doctor id> &date=<YYYY-MM-DD>. The booking picker uses
+    is_booked to show available vs booked states.
+    """
+
     serializer_class = TimeSlotSerializer
     permission_classes = [permissions.AllowAny]
+
+    def get_queryset(self):
+        queryset = TimeSlot.objects.select_related("doctor")
+        doctor_id = self.request.query_params.get("doctor")
+        if doctor_id:
+            queryset = queryset.filter(doctor_id=doctor_id)
+        date = self.request.query_params.get("date")
+        if date:
+            queryset = queryset.filter(date=date)
+        return queryset
 
 
 class AppointmentViewSet(viewsets.ModelViewSet):

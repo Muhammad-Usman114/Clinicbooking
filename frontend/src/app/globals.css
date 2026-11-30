@@ -46,4 +46,5 @@ a:hover { text-decoration: underline; }
 .page h1 { color: var(--teal-900); }
 .placeholder { background: #fff; border: 1px dashed var(--teal-600); border-radius: 12px; padding: 24px; color: var(--muted); }
 label { display: block; font-weight: 600; margin: 12px 0 4px; }
+.slot-booked { background: #f1f5f9; color: var(--muted); border: 1px solid var(--line); border-radius: 8px; padding: 10px 18px; font-size: 15px; font-weight: 600; cursor: not-allowed; text-decoration: line-through; }
 input[type="text"], input[type="email"], input[type="password"], input[type="date"] { width: 100%; max-width: 420px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; font-size: 15px; }

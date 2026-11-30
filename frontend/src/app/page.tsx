@@ -1,8 +1,17 @@
 import SearchBar from "@/components/SearchBar";
 import DoctorCard from "@/components/DoctorCard";
-import { sampleDoctors } from "@/data/doctors";
+import { fetchDoctors, toCardDoctor } from "@/lib/api";
 
-export default function HomePage() {
+export const dynamic = "force-dynamic";
+
+export default async function HomePage() {
+  let doctors: Awaited<ReturnType<typeof fetchDoctors>> = [];
+  let apiDown = false;
+  try {
+    doctors = await fetchDoctors();
+  } catch {
+    apiDown = true;
+  }
   return (
     <>
       <section className="hero">
@@ -13,16 +22,16 @@ export default function HomePage() {
         </div>
       </section>
       <div className="container">
-        <p className="sample-note">
-          Sample data: the doctors below are sample entries for design and Day 1 testing.
-          Real doctor data from the Django API arrives on Day 2.
-        </p>
+        {apiDown ? (
+          <p className="sample-note">The clinic API is not reachable right now. Start the Django backend and refresh to see live doctor data.</p>
+        ) : null}
         <h2>Popular doctors</h2>
         <div className="grid">
-          {sampleDoctors.map((doctor) => (
-            <DoctorCard key={doctor.id} doctor={doctor} />
+          {doctors.map((doctor) => (
+            <DoctorCard key={doctor.id} doctor={toCardDoctor(doctor)} />
           ))}
         </div>
+        {!apiDown && doctors.length === 0 ? <p>No doctors available yet.</p> : null}
       </div>
     </>
   );

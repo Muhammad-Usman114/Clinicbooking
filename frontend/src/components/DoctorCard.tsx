@@ -13,7 +13,7 @@ export default function DoctorCard({ doctor }: { doctor: Doctor }) {
       </p>
       <p>
         <Link className="btn" href={`/doctors/${doctor.id}`}>View profile</Link>{" "}
-        <Link className="btn btn-outline" href="/booking">Book now</Link>
+        <Link className="btn btn-outline" href={`/booking?doctor=${doctor.id}`}>Book now</Link>
       </p>
     </article>
   );
