@@ -30,6 +30,22 @@ now. The deep-teal theme is unchanged.
 Day 3 will add: real appointment booking against the API, patient reviews,
 and doctor/admin dashboards.
 
+## Day 3 status
+
+Day 3 wires JWT auth end to end. Register (`POST /api/auth/register/`,
+patient or doctor with a speciality) and login (`POST /api/auth/token/`)
+return Simple JWT tokens; the frontend stores them and refreshes the access
+token on a 401. Booking (`POST /api/appointments/` with a TimeSlot) creates
+a real appointment and marks the slot booked — a booked slot cannot be
+booked twice. The patient dashboard lists upcoming and past appointments
+with cancel (`POST /api/appointments/<id>/cancel/`, frees the slot) and
+reschedule (`POST /api/appointments/<id>/reschedule/`, same doctor, frees
+the old slot and books the new one). The doctor dashboard lists today's
+appointments (`GET /api/appointments/today/`). Patients only ever see their
+own appointments; doctors only theirs. The deep-teal theme is unchanged.
+
+Day 4 will add: patient reviews and the admin dashboard.
+
 ## Backend setup
 
 ```bash

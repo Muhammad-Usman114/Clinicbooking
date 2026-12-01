@@ -48,6 +48,176 @@ export function toCardDoctor(d: ApiDoctor): Doctor {
   };
 }
 
+export type ApiUser = {
+  id: number;
+  username: string;
+  email: string;
+  first_name: string;
+  last_name: string;
+  role: "patient" | "doctor" | "none";
+  patient_id: number | null;
+  doctor_id: number | null;
+};
+
+export type ApiAppointment = {
+  id: number;
+  patient: number;
+  doctor: number;
+  doctor_name: string;
+  patient_name: string;
+  slot: number;
+  slot_date: string;
+  slot_start_time: string;
+  slot_end_time: string;
+  status: "booked" | "completed" | "cancelled" | "no_show";
+  reason: string;
+  created_at: string;
+};
+
+/* ---- JWT token storage (Day 3) ---- */
+
+const ACCESS_KEY = "clinicbook_access";
+const REFRESH_KEY = "clinicbook_refresh";
+
+export function getAccessToken(): string | null {
+  if (typeof window === "undefined") return null;
+  return window.localStorage.getItem(ACCESS_KEY);
+}
+
+export function setTokens(access: string, refresh: string): void {
+  window.localStorage.setItem(ACCESS_KEY, access);
+  window.localStorage.setItem(REFRESH_KEY, refresh);
+}
+
+export function clearTokens(): void {
+  window.localStorage.removeItem(ACCESS_KEY);
+  window.localStorage.removeItem(REFRESH_KEY);
+}
+
+export function isLoggedIn(): boolean {
+  return getAccessToken() !== null;
+}
+
+async function refreshAccessToken(): Promise<string | null> {
+  const refresh = window.localStorage.getItem(REFRESH_KEY);
+  if (!refresh) return null;
+  const res = await fetch(`${API_URL}/auth/token/refresh/`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ refresh }),
+  });
+  if (!res.ok) return null;
+  const data = (await res.json()) as { access: string };
+  window.localStorage.setItem(ACCESS_KEY, data.access);
+  return data.access;
+}
+
+/** Fetch with the JWT access token; refreshes once on a 401. */
+async function authFetch(path: string, options: RequestInit = {}): Promise<Response> {
+  const headers: Record<string, string> = {
+    ...(options.headers as Record<string, string> | undefined),
+  };
+  if (options.body !== undefined) headers["Content-Type"] = "application/json";
+  let token = getAccessToken();
+  if (token) headers["Authorization"] = `Bearer ${token}`;
+  let res = await fetch(`${API_URL}${path}`, { ...options, headers, cache: "no-store" });
+  if (res.status === 401 && token) {
+    const fresh = await refreshAccessToken();
+    if (fresh) {
+      headers["Authorization"] = `Bearer ${fresh}`;
+      res = await fetch(`${API_URL}${path}`, { ...options, headers, cache: "no-store" });
+    }
+  }
+  return res;
+}
+
+async function authJson<T>(path: string, options: RequestInit = {}): Promise<T> {
+  const res = await authFetch(path, options);
+  if (!res.ok) {
+    let detail = `API ${path} returned ${res.status}`;
+    try {
+      const body = await res.json();
+      if (typeof body?.detail === "string") detail = body.detail;
+      else if (typeof body === "object" && body !== null) {
+        const first = Object.values(body)[0];
+        if (typeof first === "string") detail = first;
+        else if (Array.isArray(first) && typeof first[0] === "string") detail = first[0];
+      }
+    } catch {
+      // keep the generic message
+    }
+    throw new Error(detail);
+  }
+  return res.json() as Promise<T>;
+}
+
+/** POST /auth/token/ — log in with username + password, store the tokens. */
+export async function loginUser(username: string, password: string): Promise<ApiUser> {
+  const data = await authJson<{ access: string; refresh: string }>(
+    "/auth/token/",
+    { method: "POST", body: JSON.stringify({ username, password }) }
+  );
+  setTokens(data.access, data.refresh);
+  return fetchMe();
+}
+
+export type RegisterInput = {
+  username: string;
+  email: string;
+  password: string;
+  first_name: string;
+  last_name: string;
+  role: "patient" | "doctor";
+  speciality?: number;
+  phone?: string;
+};
+
+/** POST /auth/register/ — create the account, store the returned tokens. */
+export async function registerUser(input: RegisterInput): Promise<ApiUser> {
+  const data = await authJson<ApiUser & { access: string; refresh: string }>(
+    "/auth/register/",
+    { method: "POST", body: JSON.stringify(input) }
+  );
+  setTokens(data.access, data.refresh);
+  return data;
+}
+
+export async function fetchMe(): Promise<ApiUser> {
+  return authJson<ApiUser>("/auth/me/");
+}
+
+export async function fetchMyAppointments(): Promise<ApiAppointment[]> {
+  return authJson<ApiAppointment[]>("/appointments/");
+}
+
+export async function createAppointment(
+  slotId: number,
+  reason = ""
+): Promise<ApiAppointment> {
+  return authJson<ApiAppointment>("/appointments/", {
+    method: "POST",
+    body: JSON.stringify({ slot: slotId, reason }),
+  });
+}
+
+export async function cancelAppointment(id: number): Promise<ApiAppointment> {
+  return authJson<ApiAppointment>(`/appointments/${id}/cancel/`, { method: "POST" });
+}
+
+export async function rescheduleAppointment(
+  id: number,
+  slotId: number
+): Promise<ApiAppointment> {
+  return authJson<ApiAppointment>(`/appointments/${id}/reschedule/`, {
+    method: "POST",
+    body: JSON.stringify({ slot: slotId }),
+  });
+}
+
+export async function fetchDoctorToday(): Promise<ApiAppointment[]> {
+  return authJson<ApiAppointment[]>("/appointments/today/");
+}
+
 async function getJson<T>(path: string): Promise<T> {
   const res = await fetch(`${API_URL}${path}`, { cache: "no-store" });
   if (!res.ok) throw new Error(`API ${path} returned ${res.status}`);

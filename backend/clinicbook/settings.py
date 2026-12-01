@@ -3,6 +3,7 @@ Django settings for ClinicBook.
 PostgreSQL is configured through DATABASE_URL in .env (see .env.example).
 """
 import os
+from datetime import timedelta
 from pathlib import Path
 
 import dj_database_url
@@ -98,4 +99,10 @@ REST_FRAMEWORK = {
     "DEFAULT_PERMISSION_CLASSES": (
         "rest_framework.permissions.IsAuthenticatedOrReadOnly",
     ),
+}
+
+# JWT tokens for the frontend (Day 3): 1-hour access, 1-day refresh.
+SIMPLE_JWT = {
+    "ACCESS_TOKEN_LIFETIME": timedelta(minutes=60),
+    "REFRESH_TOKEN_LIFETIME": timedelta(days=1),
 }

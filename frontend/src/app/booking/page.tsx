@@ -1,8 +1,16 @@
 "use client";
 
 import { Suspense, useEffect, useState } from "react";
-import { useSearchParams } from "next/navigation";
-import { fetchDoctors, fetchSlots, type ApiDoctor, type ApiTimeSlot } from "@/lib/api";
+import { useRouter, useSearchParams } from "next/navigation";
+import Link from "next/link";
+import {
+  createAppointment,
+  fetchDoctors,
+  fetchSlots,
+  isLoggedIn,
+  type ApiDoctor,
+  type ApiTimeSlot,
+} from "@/lib/api";
 
 function todayIso(): string {
   return new Date().toISOString().slice(0, 10);
@@ -13,6 +21,7 @@ function shortTime(t: string): string {
 }
 
 function BookingForm() {
+  const router = useRouter();
   const searchParams = useSearchParams();
   const [doctors, setDoctors] = useState<ApiDoctor[]>([]);
   const [doctorId, setDoctorId] = useState(searchParams.get("doctor") ?? "");
@@ -21,7 +30,10 @@ function BookingForm() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [slotId, setSlotId] = useState<number | null>(null);
-  const [confirmed, setConfirmed] = useState(false);
+  const [reason, setReason] = useState("");
+  const [booking, setBooking] = useState(false);
+  const [booked, setBooked] = useState(false);
+  const [loggedIn] = useState(() => isLoggedIn());
 
   useEffect(() => {
     fetchDoctors()
@@ -36,7 +48,7 @@ function BookingForm() {
     }
     setLoading(true);
     setSlotId(null);
-    setConfirmed(false);
+    setBooked(false);
     fetchSlots(Number(doctorId), date)
       .then((data) => {
         setSlots(data);
@@ -49,10 +61,37 @@ function BookingForm() {
   const selectedDoctor = doctors.find((d) => String(d.id) === doctorId);
   const selectedSlot = slots.find((s) => s.id === slotId);
 
+  async function confirmBooking() {
+    if (!selectedSlot) return;
+    if (!loggedIn) {
+      router.push("/login");
+      return;
+    }
+    setBooking(true);
+    setError("");
+    try {
+      await createAppointment(selectedSlot.id, reason.trim());
+      setBooked(true);
+      setSlots((prev) =>
+        prev.map((s) => (s.id === selectedSlot.id ? { ...s, is_booked: true } : s))
+      );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Booking failed. Try another slot.");
+    } finally {
+      setBooking(false);
+    }
+  }
+
   return (
     <div className="container page">
       <h1>Book an appointment</h1>
       <p>Pick a doctor and a date to see real time slots from the clinic API. Booked slots are shown as unavailable.</p>
+      {!loggedIn ? (
+        <p className="sample-note">
+          Please <Link href="/login">login</Link> or{" "}
+          <Link href="/register">create an account</Link> to book an appointment.
+        </p>
+      ) : null}
       {error ? <p className="sample-note">{error}</p> : null}
 
       <label htmlFor="doctor">Doctor</label>
@@ -84,7 +123,7 @@ function BookingForm() {
                 key={s.id}
                 disabled={s.is_booked}
                 className={s.is_booked ? "slot-booked" : slotId === s.id ? "btn" : "btn btn-outline"}
-                onClick={() => { setSlotId(s.id); setConfirmed(false); }}
+                onClick={() => { setSlotId(s.id); setBooked(false); }}
               >
                 {shortTime(s.start_time)}{s.is_booked ? " · Booked" : ""}
               </button>
@@ -94,15 +133,26 @@ function BookingForm() {
       ) : null}
 
       {selectedSlot ? (
-        <p style={{ marginTop: 16 }}>
-          <button className="btn" onClick={() => setConfirmed(true)}>
-            Confirm {shortTime(selectedSlot.start_time)} appointment
-          </button>
-        </p>
+        <>
+          <label htmlFor="reason">Reason for visit (optional)</label>
+          <input
+            id="reason"
+            type="text"
+            placeholder="e.g. Fever for 3 days"
+            value={reason}
+            onChange={(e) => setReason(e.target.value)}
+          />
+          <p style={{ marginTop: 16 }}>
+            <button className="btn" onClick={confirmBooking} disabled={booking || !loggedIn}>
+              {booking ? "Booking…" : `Confirm ${shortTime(selectedSlot.start_time)} appointment`}
+            </button>
+          </p>
+        </>
       ) : null}
-      {confirmed && selectedSlot ? (
+      {booked && selectedSlot ? (
         <p style={{ color: "#0f766e", fontWeight: 600 }}>
-          Demo booking confirmed for {shortTime(selectedSlot.start_time)} on {selectedSlot.date}. No real appointment was created yet — booking against the API arrives on Day 3.
+          Appointment booked with {selectedDoctor?.name} for {shortTime(selectedSlot.start_time)} on {selectedSlot.date}.{" "}
+          <Link href="/patient">View it on your patient dashboard</Link>.
         </p>
       ) : null}
     </div>
