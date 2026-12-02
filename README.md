@@ -46,6 +46,26 @@ own appointments; doctors only theirs. The deep-teal theme is unchanged.
 
 Day 4 will add: patient reviews and the admin dashboard.
 
+## Day 4 status
+
+Day 4 adds patient reviews and a staff admin dashboard. Reviews: anyone can
+list a doctor's reviews (`GET /api/reviews/?doctor=<id>`, newest first);
+logged-in patients create one (`POST /api/reviews/`, rating 1-5, optional
+comment and appointment — the appointment must be the patient's own and can
+only be reviewed once). The doctor's average rating in `DoctorSerializer`
+updates as reviews are added. The doctor page shows the review list with
+stars and a review form for logged-in patients. Seed data adds two demo
+reviews (Ayesha Khan 5/5, Usman Tariq 4/5) from completed demo appointments.
+Admin dashboard (`/admin`, staff only): stats counts (`GET /api/admin/stats/`),
+doctors table with fee and availability editing (staff see unavailable
+doctors too), clinics and specialities full CRUD, all appointments with a
+status changer (`POST /api/appointments/<id>/set-status/`), and a users
+table with activate/deactivate (`POST /api/users/<id>/set-active/`).
+The doctor's "today" list now shows booked appointments only. The deep-teal
+theme is unchanged.
+
+Day 5 will add: deployment, live demo and README polish.
+
 ## Backend setup
 
 ```bash

@@ -48,3 +48,21 @@ a:hover { text-decoration: underline; }
 label { display: block; font-weight: 600; margin: 12px 0 4px; }
 .slot-booked { background: #f1f5f9; color: var(--muted); border: 1px solid var(--line); border-radius: 8px; padding: 10px 18px; font-size: 15px; font-weight: 600; cursor: not-allowed; text-decoration: line-through; }
 input[type="text"], input[type="email"], input[type="password"], input[type="date"] { width: 100%; max-width: 420px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; font-size: 15px; }
+select, textarea { padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; font-size: 15px; font-family: inherit; background: #fff; color: var(--ink); }
+textarea { width: 100%; max-width: 420px; }
+
+/* Admin dashboard (Day 4) */
+.stats { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 12px; margin: 20px 0; }
+.stat { background: var(--teal-900); color: #fff; border-radius: 12px; padding: 16px; display: flex; flex-direction: column; gap: 2px; }
+.stat strong { font-size: 26px; }
+.stat span { font-size: 13px; color: var(--teal-100); }
+.table { width: 100%; border-collapse: collapse; background: var(--card); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; margin: 12px 0 28px; font-size: 14px; }
+.table th, .table td { text-align: left; padding: 10px 12px; border-bottom: 1px solid var(--line); vertical-align: middle; }
+.table th { background: var(--teal-50); color: var(--teal-900); }
+.table tr:last-child td { border-bottom: none; }
+.table input[type="text"] { padding: 6px 8px; font-size: 14px; }
+.table select { padding: 6px 8px; font-size: 14px; }
+.table .btn { padding: 6px 12px; font-size: 14px; }
+.form-row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin: 12px 0; }
+.form-row input[type="text"] { flex: 1; min-width: 160px; }
+section h2 { color: var(--teal-900); margin-top: 32px; }

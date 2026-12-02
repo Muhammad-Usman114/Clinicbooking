@@ -57,7 +57,7 @@ class MeSerializer(serializers.ModelSerializer):
         model = User
         fields = [
             "id", "username", "email", "first_name", "last_name",
-            "role", "patient_id", "doctor_id",
+            "role", "patient_id", "doctor_id", "is_staff",
         ]
 
     def get_role(self, obj):
@@ -197,6 +197,74 @@ class RescheduleSerializer(serializers.Serializer):
 
 
 class ReviewSerializer(serializers.ModelSerializer):
+    """Patient review of a doctor (Day 4).
+
+    List is public, filtered by ?doctor=<id> on the viewset. Create needs
+    a logged-in patient; the patient comes from the request user, never the
+    payload. Rating is 1-5. When an appointment is given it must belong to
+    the patient and to the same doctor, and it can only be reviewed once.
+    """
+
+    patient_name = serializers.SerializerMethodField(read_only=True)
+    rating = serializers.IntegerField(min_value=1, max_value=5)
+
     class Meta:
         model = Review
-        fields = ["id", "doctor", "patient", "appointment", "rating", "comment", "created_at"]
+        fields = [
+            "id", "doctor", "patient", "patient_name", "appointment",
+            "rating", "comment", "created_at",
+        ]
+        read_only_fields = ["patient"]
+
+    def get_patient_name(self, obj):
+        return obj.patient.user.get_full_name() or obj.patient.user.username
+
+    def validate(self, attrs):
+        request = self.context["request"]
+        patient = getattr(request.user, "patient_profile", None)
+        if patient is None:
+            raise serializers.ValidationError(
+                "Only patients can write reviews."
+            )
+        appointment = attrs.get("appointment")
+        doctor = attrs.get("doctor")
+        if appointment is not None:
+            if appointment.patient_id != patient.id:
+                raise serializers.ValidationError(
+                    {"appointment": "This appointment is not yours."}
+                )
+            if doctor is not None and appointment.doctor_id != doctor.id:
+                raise serializers.ValidationError(
+                    {"appointment": "This appointment is with another doctor."}
+                )
+            if Review.objects.filter(appointment=appointment).exists():
+                raise serializers.ValidationError(
+                    {"appointment": "This appointment already has a review."}
+                )
+        return attrs
+
+    def create(self, validated_data):
+        patient = self.context["request"].user.patient_profile
+        return Review.objects.create(patient=patient, **validated_data)
+
+
+class AdminUserSerializer(serializers.ModelSerializer):
+    """User list for the admin dashboard (Day 4, staff only)."""
+
+    role = serializers.SerializerMethodField()
+
+    class Meta:
+        model = User
+        fields = [
+            "id", "username", "email", "first_name", "last_name",
+            "role", "is_staff", "is_active", "date_joined",
+        ]
+
+    def get_role(self, obj):
+        if obj.is_staff:
+            return "admin"
+        if hasattr(obj, "doctor_profile"):
+            return "doctor"
+        if hasattr(obj, "patient_profile"):
+            return "patient"
+        return "none"

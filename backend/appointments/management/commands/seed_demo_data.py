@@ -15,7 +15,15 @@ from django.contrib.auth import get_user_model
 from django.core.management.base import BaseCommand
 from django.utils import timezone
 
-from appointments.models import Clinic, Doctor, Speciality, TimeSlot
+from appointments.models import (
+    Appointment,
+    Clinic,
+    Doctor,
+    Patient,
+    Review,
+    Speciality,
+    TimeSlot,
+)
 
 User = get_user_model()
 
@@ -113,4 +121,50 @@ class Command(BaseCommand):
                 f"{len(doctors)} doctors and {slots_created} new time slots "
                 f"(from {today} for 3 days)."
             )
+        )
+
+        # Demo reviews (Day 4): two demo patients with a completed
+        # appointment each, so doctor pages show real reviews and ratings.
+        # Idempotent: the appointment is looked up by its slot (OneToOne)
+        # and the review by its appointment (OneToOne).
+        demo_reviews = [
+            ("demo.ahmed", "Ahmed", "Ali", 0, 5,
+             "Very kind doctor, explained everything clearly."),
+            ("demo.fatima", "Fatima", "Noor", 3, 4,
+             "Good experience, waiting time was a bit long."),
+        ]
+        for username, first, last, doctor_index, rating, comment in demo_reviews:
+            user, _ = User.objects.get_or_create(
+                username=username,
+                defaults={"first_name": first, "last_name": last},
+            )
+            patient, _ = Patient.objects.get_or_create(user=user)
+            doctor = doctors[doctor_index]
+            slot = TimeSlot.objects.filter(doctor=doctor).order_by(
+                "date", "start_time"
+            ).first()
+            appointment, _ = Appointment.objects.get_or_create(
+                patient=patient,
+                doctor=doctor,
+                slot=slot,
+                defaults={"status": "completed", "reason": "Follow-up"},
+            )
+            if appointment.status != "completed":
+                appointment.status = "completed"
+                appointment.save(update_fields=["status"])
+            if not slot.is_booked:
+                slot.is_booked = True
+                slot.save(update_fields=["is_booked"])
+            Review.objects.get_or_create(
+                appointment=appointment,
+                defaults={
+                    "doctor": doctor,
+                    "patient": patient,
+                    "rating": rating,
+                    "comment": comment,
+                },
+            )
+
+        self.stdout.write(
+            self.style.SUCCESS("Seeded 2 demo patient reviews.")
         )

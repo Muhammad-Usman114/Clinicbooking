@@ -57,6 +57,7 @@ export type ApiUser = {
   role: "patient" | "doctor" | "none";
   patient_id: number | null;
   doctor_id: number | null;
+  is_staff: boolean;
 };
 
 export type ApiAppointment = {
@@ -252,4 +253,177 @@ export async function fetchSlots(
 
 export async function fetchSpecialities(): Promise<ApiSpeciality[]> {
   return getJson<ApiSpeciality[]>("/specialities/");
+}
+
+/* ---- Reviews (Day 4) ---- */
+
+export type ApiReview = {
+  id: number;
+  doctor: number;
+  patient: number;
+  patient_name: string;
+  appointment: number | null;
+  rating: number;
+  comment: string;
+  created_at: string;
+};
+
+export async function fetchReviews(doctorId: number): Promise<ApiReview[]> {
+  return getJson<ApiReview[]>(`/reviews/?doctor=${doctorId}`);
+}
+
+export async function createReview(input: {
+  doctor: number;
+  rating: number;
+  comment?: string;
+  appointment?: number;
+}): Promise<ApiReview> {
+  return authJson<ApiReview>("/reviews/", {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+}
+
+/* ---- Admin dashboard (Day 4, staff only) ---- */
+
+export type ApiClinic = {
+  id: number;
+  name: string;
+  city: string;
+  address: string;
+  phone: string;
+};
+
+export type ApiAdminUser = {
+  id: number;
+  username: string;
+  email: string;
+  first_name: string;
+  last_name: string;
+  role: "admin" | "doctor" | "patient" | "none";
+  is_staff: boolean;
+  is_active: boolean;
+  date_joined: string;
+};
+
+export type ApiAdminStats = {
+  doctors: number;
+  patients: number;
+  appointments: number;
+  booked_appointments: number;
+  reviews: number;
+  clinics: number;
+  specialities: number;
+  users: number;
+};
+
+export async function fetchAdminStats(): Promise<ApiAdminStats> {
+  return authJson<ApiAdminStats>("/admin/stats/");
+}
+
+export async function fetchClinics(): Promise<ApiClinic[]> {
+  return getJson<ApiClinic[]>("/clinics/");
+}
+
+export async function createClinic(input: {
+  name: string;
+  city: string;
+  address?: string;
+  phone?: string;
+}): Promise<ApiClinic> {
+  return authJson<ApiClinic>("/clinics/", {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+}
+
+export async function updateClinic(
+  id: number,
+  input: Partial<ApiClinic>
+): Promise<ApiClinic> {
+  return authJson<ApiClinic>(`/clinics/${id}/`, {
+    method: "PATCH",
+    body: JSON.stringify(input),
+  });
+}
+
+export async function deleteClinic(id: number): Promise<void> {
+  const res = await authFetch(`/clinics/${id}/`, { method: "DELETE" });
+  if (!res.ok) throw new Error(`Could not delete clinic (${res.status}).`);
+}
+
+export async function createSpeciality(input: {
+  name: string;
+  description?: string;
+}): Promise<ApiSpeciality> {
+  return authJson<ApiSpeciality>("/specialities/", {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+}
+
+export async function updateSpeciality(
+  id: number,
+  input: Partial<ApiSpeciality>
+): Promise<ApiSpeciality> {
+  return authJson<ApiSpeciality>(`/specialities/${id}/`, {
+    method: "PATCH",
+    body: JSON.stringify(input),
+  });
+}
+
+export async function deleteSpeciality(id: number): Promise<void> {
+  const res = await authFetch(`/specialities/${id}/`, { method: "DELETE" });
+  if (!res.ok) throw new Error(`Could not delete speciality (${res.status}).`);
+}
+
+/** Staff see every doctor, including unavailable ones. */
+export async function fetchDoctorsForAdmin(): Promise<ApiDoctor[]> {
+  return authJson<ApiDoctor[]>("/doctors/");
+}
+
+export async function updateDoctor(
+  id: number,
+  input: {
+    fee?: string;
+    is_available?: boolean;
+    qualification?: string;
+    experience_years?: number;
+    clinic?: number | null;
+    speciality?: number;
+  }
+): Promise<ApiDoctor> {
+  return authJson<ApiDoctor>(`/doctors/${id}/`, {
+    method: "PATCH",
+    body: JSON.stringify(input),
+  });
+}
+
+/** Staff see every appointment; patients see only their own. */
+export async function fetchAdminAppointments(): Promise<ApiAppointment[]> {
+  return fetchMyAppointments();
+}
+
+export async function setAppointmentStatus(
+  id: number,
+  status: ApiAppointment["status"]
+): Promise<ApiAppointment> {
+  return authJson<ApiAppointment>(`/appointments/${id}/set-status/`, {
+    method: "POST",
+    body: JSON.stringify({ status }),
+  });
+}
+
+export async function fetchUsers(): Promise<ApiAdminUser[]> {
+  return authJson<ApiAdminUser[]>("/users/");
+}
+
+export async function setUserActive(
+  id: number,
+  isActive: boolean
+): Promise<ApiAdminUser> {
+  return authJson<ApiAdminUser>(`/users/${id}/set-active/`, {
+    method: "POST",
+    body: JSON.stringify({ is_active: isActive }),
+  });
 }
