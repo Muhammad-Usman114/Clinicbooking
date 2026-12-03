@@ -1,5 +1,6 @@
 from django.contrib.auth import get_user_model
 from django.db import transaction
+from django.db.models import Avg, Exists, OuterRef, Q
 from django.utils import timezone
 from rest_framework import generics, permissions, status, viewsets
 from rest_framework.decorators import action
@@ -111,7 +112,11 @@ class DoctorViewSet(viewsets.ModelViewSet):
     qualification, experience, clinic, speciality, availability). Creating
     a doctor is staff-only through POST /api/admin/doctors/ — public
     registration no longer creates doctors (Day 7).
-    Filters: ?speciality=<speciality name> &city=<clinic city, partial match>.
+    Filters: ?speciality=<speciality name> &city=<clinic city, partial match>
+    &search=<doctor name, case-insensitive> &min_rating=<4 or 4.5>
+    &offers_video=<true|false> &available_date=<YYYY-MM-DD, free slot that day>.
+    Day 8: the new filters are real server-side filters, so Find Doctors
+    asks the API instead of filtering a full list in the browser.
     """
 
     serializer_class = DoctorSerializer
@@ -121,7 +126,7 @@ class DoctorViewSet(viewsets.ModelViewSet):
     def get_queryset(self):
         queryset = Doctor.objects.select_related(
             "speciality", "clinic", "user"
-        ).order_by("id")
+        ).annotate(avg_rating=Avg("reviews__rating")).order_by("id")
         user = self.request.user
         if not (user.is_authenticated and user.is_staff):
             queryset = queryset.filter(is_available=True)
@@ -131,6 +136,42 @@ class DoctorViewSet(viewsets.ModelViewSet):
         city = self.request.query_params.get("city")
         if city:
             queryset = queryset.filter(clinic__city__icontains=city)
+        search = self.request.query_params.get("search")
+        if search:
+            queryset = queryset.filter(
+                Q(user__first_name__icontains=search)
+                | Q(user__last_name__icontains=search)
+                | Q(user__username__icontains=search)
+            )
+        min_rating = self.request.query_params.get("min_rating")
+        if min_rating:
+            try:
+                queryset = queryset.filter(avg_rating__gte=float(min_rating))
+            except ValueError:
+                pass
+        offers_video = self.request.query_params.get("offers_video")
+        if offers_video == "true":
+            queryset = queryset.filter(offers_video=True)
+        elif offers_video == "false":
+            queryset = queryset.filter(offers_video=False)
+        available_date = self.request.query_params.get("available_date")
+        if available_date:
+            from datetime import datetime
+
+            try:
+                datetime.strptime(available_date, "%Y-%m-%d")
+            except ValueError:
+                available_date = None
+            if available_date:
+                queryset = queryset.filter(
+                    Exists(
+                        TimeSlot.objects.filter(
+                            doctor=OuterRef("pk"),
+                            date=available_date,
+                            is_booked=False,
+                        )
+                    )
+                )
         return queryset
 
 

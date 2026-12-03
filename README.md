@@ -162,10 +162,110 @@ After pulling Day 7, run `python manage.py migrate` and
 tables, weekly hours and slots are there. Then run the backend and the
 frontend as before.
 
-Day 8 will add: advanced search filters and availability management,
-plus final polish and README.
+## Day 8 status — final day
 
-## Backend setup
+Day 8 adds the advanced search filters and the final polish. This is
+the last day of the project; everything below is the complete feature
+list.
+
+- New Find Doctors filters (all real server-side filters on
+  `GET /api/doctors/`, with teal chips and Clear all):
+  - Search by doctor name (`?search=`, case-insensitive, first/last
+    name or username).
+  - Minimum rating (`?min_rating=4` or `4.5`, average patient rating).
+    Seeded data has Ayesha Khan 5.0 and Usman Tariq 4.0; the other
+    doctors have no reviews yet, so they show 0 and are hidden by a
+    4+ filter.
+  - Consultation type (`?offers_video=true` for video only,
+    `?offers_video=false` for in-person only). All 6 seeded doctors
+    offer video, so in-person only shows none until the admin adds a
+    doctor without video.
+  - Available on a date (`?available_date=YYYY-MM-DD`, only doctors
+    with a free slot that day). A date with no slots shows a clear
+    empty message. The home search date (`?date=`) now works too —
+    before Day 8 the Find Doctors page ignored it, which was the one
+    design-vs-build gap found in the final page-by-page check.
+  - The old filters still work alongside the new ones: speciality,
+    city, fee range, Available today, sort by rating/fee/experience,
+    and the speciality/city from the home search.
+- Final polish: every page was re-checked against the approved
+  design — navy hero with search, speciality tiles, top doctors with
+  next free slot, How it works, trust strip, filter sidebar, sticky
+  booking box with 7-day date strip, centred auth cards, slate
+  dashboards — and all of them match. The only gap found was the
+  ignored home-search date above, now fixed. Patient reschedule now
+  refuses past dates (the date picker starts at today); cancel still
+  frees the slot and reschedule still moves to a free slot of the same
+  doctor, for pending and booked appointments.
+- Day 6 and Day 7 features were re-tested after these changes:
+  doctor photos and video badges, pending/Approved/Declined status,
+  admin doctor creation, weekly availability, the admin Slots view,
+  and appointment requests all still work (live smoke test, 33 checks).
+
+## Features (complete)
+
+- Find doctors with filters (name, speciality, city, rating, video /
+  in-person, fee, available today / on a date) and sorting.
+- Doctor profiles with photo, rating, reviews, a sticky booking box
+  with a 7-day date strip, and similar doctors.
+- Booking in 3 steps: pick a slot, pick in-person or video, confirm.
+  A new booking is pending until the doctor approves it; the slot is
+  held meanwhile, so there is no double booking.
+- Video consultation: an approved video appointment gets a free Jitsi
+  link (`https://meet.jit.si/clinicbook-<appointment id>`) with a
+  Join Video button on both dashboards.
+- Patient dashboard: upcoming/past appointments with plain status
+  (Pending approval, Approved ho gai hai, Declined), cancel and
+  reschedule, plus My requests.
+- Doctor dashboard: pending requests with Approve/Decline, today's
+  queue, My slots for today and tomorrow, appointment requests.
+- Admin dashboard (staff only): stats, Add Doctor form (only the
+  admin creates doctors — public registration is patients only),
+  weekly availability per doctor, Generate slots, Slots view
+  (Available / Pending / Booked with patient name), clinics and
+  specialities CRUD, all appointments, users.
+- Appointment requests: when no slot is free, the patient asks for a
+  time; the doctor approves (slot created if needed, booked
+  appointment made) or declines (nothing created).
+- Reviews: patients rate doctors 1-5; the average rating drives the
+  rating filter.
+
+## Quick run (no PostgreSQL needed)
+
+The project also runs with SQLite, so nothing has to be installed
+just to preview it:
+
+```bash
+cd backend
+python -m venv .venv
+source .venv/bin/activate
+pip install -r requirements.txt
+cp .env.example .env
+# in .env set: DATABASE_URL=sqlite:///db.sqlite3
+python manage.py migrate
+python manage.py seed_demo_data
+python manage.py createsuperuser   # admin login, username e.g. admin
+python manage.py runserver         # http://127.0.0.1:8000
+```
+
+In a second terminal:
+
+```bash
+cd frontend
+npm install
+cp .env.example .env.local
+# .env.local should have NEXT_PUBLIC_API_URL=http://127.0.0.1:8000/api
+npm run dev                        # http://localhost:3000
+```
+
+Keep both terminals open, backend first. After a `git pull`, run
+`python manage.py migrate` and `python manage.py seed_demo_data`
+again if the day added new tables or seed data, then hard refresh
+(Ctrl+Shift+R). Seeded doctor users have no password: to log in as
+one, run `python manage.py changepassword dr.ayeshakhan` first
+(usernames are `dr.` + name, e.g. `dr.bilalahmed`).
+
+## Backend setup (PostgreSQL)
 
 ```bash
 cd backend

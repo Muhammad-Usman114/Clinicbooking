@@ -248,10 +248,19 @@ async function getJson<T>(path: string): Promise<T> {
 export async function fetchDoctors(params?: {
   speciality?: string;
   city?: string;
+  search?: string;
+  min_rating?: string;
+  offers_video?: boolean;
+  available_date?: string;
 }): Promise<ApiDoctor[]> {
   const query = new URLSearchParams();
   if (params?.speciality) query.set("speciality", params.speciality);
   if (params?.city) query.set("city", params.city);
+  if (params?.search) query.set("search", params.search);
+  if (params?.min_rating) query.set("min_rating", params.min_rating);
+  if (params?.offers_video === true) query.set("offers_video", "true");
+  if (params?.offers_video === false) query.set("offers_video", "false");
+  if (params?.available_date) query.set("available_date", params.available_date);
   const suffix = query.toString() ? `?${query.toString()}` : "";
   return getJson<ApiDoctor[]>(`/doctors/${suffix}`);
 }

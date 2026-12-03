@@ -1126,3 +1126,72 @@ class Day7AdminControlTests(TestCase):
         self.assertTrue(
             TimeSlot.objects.filter(doctor=self.doctor).count() > 0
         )
+
+
+class Day8DoctorFilterTests(TestCase):
+    """Day 8: Find Doctors filters are real server-side filters —
+    name search, minimum rating, video/in-person, available on a date."""
+
+    def setUp(self):
+        call_command("seed_demo_data")
+        # Seeded reviews: Ayesha Khan 5.0, Usman Tariq 4.0, the other
+        # four doctors have no reviews yet, so their rating is 0.
+        # One doctor offers no video, so the in-person filter has a match.
+        bilal = Doctor.objects.get(user__username="dr.bilalahmed")
+        bilal.offers_video = False
+        bilal.save(update_fields=["offers_video"])
+
+    def test_search_by_name_case_insensitive(self):
+        response = self.client.get("/api/doctors/?search=ayesha")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual([d["name"] for d in response.json()], ["Ayesha Khan"])
+        response = self.client.get("/api/doctors/?search=AYESHA")
+        self.assertEqual(len(response.json()), 1)
+        response = self.client.get("/api/doctors/?search=bilal")
+        self.assertEqual([d["name"] for d in response.json()], ["Bilal Ahmed"])
+        response = self.client.get("/api/doctors/?search=zzz-no-such-doctor")
+        self.assertEqual(response.json(), [])
+
+    def test_min_rating_filters_by_average_review(self):
+        response = self.client.get("/api/doctors/?min_rating=4")
+        names = sorted(d["name"] for d in response.json())
+        self.assertEqual(names, ["Ayesha Khan", "Usman Tariq"])
+        response = self.client.get("/api/doctors/?min_rating=4.5")
+        self.assertEqual([d["name"] for d in response.json()], ["Ayesha Khan"])
+        response = self.client.get("/api/doctors/?min_rating=5")
+        self.assertEqual([d["name"] for d in response.json()], ["Ayesha Khan"])
+
+    def test_min_rating_invalid_value_is_ignored(self):
+        response = self.client.get("/api/doctors/?min_rating=abc")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(len(response.json()), 6)
+
+    def test_offers_video_filter(self):
+        response = self.client.get("/api/doctors/?offers_video=true")
+        self.assertEqual(len(response.json()), 5)
+        self.assertTrue(all(d["offers_video"] for d in response.json()))
+        response = self.client.get("/api/doctors/?offers_video=false")
+        self.assertEqual([d["name"] for d in response.json()], ["Bilal Ahmed"])
+
+    def test_available_date_filter(self):
+        from django.utils import timezone
+
+        today = str(timezone.localdate())
+        response = self.client.get(f"/api/doctors/?available_date={today}")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(len(response.json()), 6)
+        # Far future: the seed only generates slots for 7 days.
+        response = self.client.get("/api/doctors/?available_date=2099-01-01")
+        self.assertEqual(response.json(), [])
+        # A bad date is ignored instead of crashing the list.
+        response = self.client.get("/api/doctors/?available_date=not-a-date")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(len(response.json()), 6)
+
+    def test_filters_combine(self):
+        response = self.client.get(
+            "/api/doctors/?search=ayesha&min_rating=4.5&offers_video=true"
+        )
+        self.assertEqual([d["name"] for d in response.json()], ["Ayesha Khan"])
+        response = self.client.get("/api/doctors/?search=ayesha&min_rating=5.1")
+        self.assertEqual(response.json(), [])

@@ -126,6 +126,7 @@ function AppointmentCard({
           <input
             id={`date-${appt.id}`}
             type="date"
+            min={todayIso()}
             value={newDate}
             onChange={(e) => setNewDate(e.target.value)}
           />
