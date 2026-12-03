@@ -4,24 +4,34 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import DashboardLayout from "@/components/DashboardLayout";
 import {
+  createAvailability,
   createClinic,
+  createDoctorAsAdmin,
   createSpeciality,
+  deleteAvailability,
   deleteClinic,
   deleteSpeciality,
   fetchAdminAppointments,
+  fetchAdminSlots,
   fetchAdminStats,
+  fetchAvailability,
   fetchClinics,
   fetchDoctorsForAdmin,
   fetchMe,
   fetchSpecialities,
   fetchUsers,
+  formatTime12h,
+  generateSlots,
   isLoggedIn,
   setAppointmentStatus,
   setUserActive,
   updateDoctor,
+  WEEKDAY_NAMES,
+  type ApiAdminSlot,
   type ApiAdminStats,
   type ApiAdminUser,
   type ApiAppointment,
+  type ApiAvailability,
   type ApiClinic,
   type ApiDoctor,
   type ApiSpeciality,
@@ -113,6 +123,8 @@ export default function AdminDashboardPage() {
       nav={[
         { href: "/admin", label: "Overview" },
         { href: "/admin#doctors", label: "Doctors" },
+        { href: "/admin#availability", label: "Availability" },
+        { href: "/admin#slots", label: "Slots" },
         { href: "/admin#clinics", label: "Clinics" },
         { href: "/admin#specialities", label: "Specialities" },
         { href: "/admin#appointments", label: "Appointments" },
@@ -136,7 +148,16 @@ export default function AdminDashboardPage() {
         </div>
       ) : null}
 
-      <div id="doctors"><DoctorsSection doctors={doctors} onChanged={setDoctors} /></div>
+      <div id="doctors">
+        <DoctorsSection
+          doctors={doctors}
+          onChanged={setDoctors}
+          specialities={specialities}
+          clinics={clinics}
+        />
+      </div>
+      <div id="availability"><AvailabilitySection doctors={doctors} /></div>
+      <div id="slots"><SlotsSection doctors={doctors} /></div>
       <div id="clinics">
         <ClinicsSection
           clinics={clinics}
@@ -160,11 +181,25 @@ export default function AdminDashboardPage() {
 function DoctorsSection({
   doctors,
   onChanged,
+  specialities,
+  clinics,
 }: {
   doctors: ApiDoctor[];
   onChanged: (next: ApiDoctor[]) => void;
+  specialities: ApiSpeciality[];
+  clinics: ApiClinic[];
 }) {
   const [error, setError] = useState("");
+  const [username, setUsername] = useState("");
+  const [firstName, setFirstName] = useState("");
+  const [lastName, setLastName] = useState("");
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [speciality, setSpeciality] = useState("");
+  const [clinic, setClinic] = useState("");
+  const [fee, setFee] = useState("");
+  const [qualification, setQualification] = useState("");
+  const [busy, setBusy] = useState(false);
 
   async function save(id: number, fee: string, isAvailable: boolean) {
     setError("");
@@ -176,10 +211,75 @@ function DoctorsSection({
     }
   }
 
+  async function addDoctor() {
+    if (!username.trim() || !firstName.trim() || !lastName.trim() || !speciality || password.length < 8) {
+      setError("Fill in username, first and last name, speciality, and a password of at least 8 characters.");
+      return;
+    }
+    setError("");
+    setBusy(true);
+    try {
+      const created = await createDoctorAsAdmin({
+        username: username.trim(),
+        first_name: firstName.trim(),
+        last_name: lastName.trim(),
+        email: email.trim() || undefined,
+        password,
+        speciality: Number(speciality),
+        clinic: clinic ? Number(clinic) : null,
+        fee: fee.trim() || "0",
+        qualification: qualification.trim(),
+      });
+      onChanged([...doctors, created]);
+      setUsername("");
+      setFirstName("");
+      setLastName("");
+      setEmail("");
+      setPassword("");
+      setSpeciality("");
+      setClinic("");
+      setFee("");
+      setQualification("");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not add doctor.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   return (
     <section>
       <h2>Doctors ({doctors.length})</h2>
+      <p className="meta">
+        Only the admin can add doctors. Nobody can register as a doctor
+        by themselves — the new doctor logs in with the username and
+        password you set here.
+      </p>
       {error ? <p className="sample-note">{error}</p> : null}
+      <div className="form-row">
+        <input type="text" placeholder="Username" value={username} onChange={(e) => setUsername(e.target.value)} />
+        <input type="text" placeholder="First name" value={firstName} onChange={(e) => setFirstName(e.target.value)} />
+        <input type="text" placeholder="Last name" value={lastName} onChange={(e) => setLastName(e.target.value)} />
+        <input type="email" placeholder="Email (optional)" value={email} onChange={(e) => setEmail(e.target.value)} />
+        <input type="password" placeholder="Password (min 8)" value={password} onChange={(e) => setPassword(e.target.value)} />
+        <select value={speciality} onChange={(e) => setSpeciality(e.target.value)} aria-label="Speciality">
+          <option value="">Speciality</option>
+          {specialities.map((s) => (
+            <option key={s.id} value={s.id}>{s.name}</option>
+          ))}
+        </select>
+        <select value={clinic} onChange={(e) => setClinic(e.target.value)} aria-label="Clinic">
+          <option value="">Clinic (optional)</option>
+          {clinics.map((c) => (
+            <option key={c.id} value={c.id}>{c.name}</option>
+          ))}
+        </select>
+        <input type="text" placeholder="Fee Rs" value={fee} onChange={(e) => setFee(e.target.value)} />
+        <input type="text" placeholder="Qualification (optional)" value={qualification} onChange={(e) => setQualification(e.target.value)} />
+        <button className="btn" onClick={addDoctor} disabled={busy}>
+          {busy ? "Adding…" : "Add doctor"}
+        </button>
+      </div>
       <table className="table">
         <thead>
           <tr>
@@ -251,6 +351,212 @@ function DoctorRow({
         </button>
       </td>
     </tr>
+  );
+}
+
+/** Day 7: the admin decides each doctor's week. Pick a doctor, set
+ * a weekday session, and generate slots from it. */
+function AvailabilitySection({ doctors }: { doctors: ApiDoctor[] }) {
+  const [doctorId, setDoctorId] = useState("");
+  const [rows, setRows] = useState<ApiAvailability[]>([]);
+  const [weekday, setWeekday] = useState("0");
+  const [start, setStart] = useState("09:00");
+  const [end, setEnd] = useState("12:00");
+  const [message, setMessage] = useState("");
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    if (!doctorId) {
+      setRows([]);
+      return;
+    }
+    fetchAvailability(Number(doctorId))
+      .then(setRows)
+      .catch((err: unknown) =>
+        setError(err instanceof Error ? err.message : "Could not load availability.")
+      );
+  }, [doctorId]);
+
+  async function add() {
+    if (!doctorId) return;
+    setError("");
+    setMessage("");
+    try {
+      const created = await createAvailability({
+        doctor: Number(doctorId),
+        weekday: Number(weekday),
+        start_time: start,
+        end_time: end,
+      });
+      setRows((prev) => [...prev, created].sort((a, b) => a.weekday - b.weekday || a.start_time.localeCompare(b.start_time)));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not add availability.");
+    }
+  }
+
+  async function remove(id: number) {
+    setError("");
+    try {
+      await deleteAvailability(id);
+      setRows((prev) => prev.filter((r) => r.id !== id));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not delete availability.");
+    }
+  }
+
+  async function generate() {
+    if (!doctorId) return;
+    setError("");
+    setMessage("");
+    setBusy(true);
+    try {
+      const result = await generateSlots(Number(doctorId), 14);
+      setMessage(`${result.created} new slots created for the next 14 days.`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not generate slots.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <section>
+      <h2>Weekly availability</h2>
+      <p className="meta">
+        You decide which days and timings each doctor works. Slots are
+        only created from these hours — change the hours here, then press
+        Generate slots.
+      </p>
+      {error ? <p className="sample-note">{error}</p> : null}
+      {message ? <p className="status-note status-note-booked">{message}</p> : null}
+      <div className="form-row">
+        <select value={doctorId} onChange={(e) => setDoctorId(e.target.value)} aria-label="Doctor">
+          <option value="">Choose a doctor</option>
+          {doctors.map((d) => (
+            <option key={d.id} value={d.id}>{d.name}</option>
+          ))}
+        </select>
+        <select value={weekday} onChange={(e) => setWeekday(e.target.value)} aria-label="Weekday">
+          {WEEKDAY_NAMES.map((name, i) => (
+            <option key={name} value={i}>{name}</option>
+          ))}
+        </select>
+        <label htmlFor="avail-start">From</label>
+        <input id="avail-start" type="time" value={start} onChange={(e) => setStart(e.target.value)} />
+        <label htmlFor="avail-end">To</label>
+        <input id="avail-end" type="time" value={end} onChange={(e) => setEnd(e.target.value)} />
+        <button className="btn" onClick={add} disabled={!doctorId}>Add session</button>
+        <button className="btn btn-outline" onClick={generate} disabled={!doctorId || busy}>
+          {busy ? "Generating…" : "Generate slots (next 14 days)"}
+        </button>
+      </div>
+      {doctorId && rows.length === 0 ? (
+        <p>No weekly hours set for this doctor yet.</p>
+      ) : null}
+      {rows.length > 0 ? (
+        <table className="table">
+          <thead>
+            <tr><th>Day</th><th>Hours</th><th>Slot length</th><th>Active</th><th></th></tr>
+          </thead>
+          <tbody>
+            {rows.map((r) => (
+              <tr key={r.id}>
+                <td>{r.weekday_name}</td>
+                <td>{formatTime12h(r.start_time)} – {formatTime12h(r.end_time)}</td>
+                <td>{r.slot_minutes} min</td>
+                <td>{r.is_active ? "Yes" : "No"}</td>
+                <td>
+                  <button className="btn btn-outline" onClick={() => remove(r.id)}>Delete</button>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      ) : null}
+    </section>
+  );
+}
+
+/** Day 7: every slot for a doctor and date, with its state and who
+ * holds it. This answers "which slots filled up, which are free". */
+function SlotsSection({ doctors }: { doctors: ApiDoctor[] }) {
+  const [doctorId, setDoctorId] = useState("");
+  const [date, setDate] = useState(new Date().toISOString().slice(0, 10));
+  const [slots, setSlots] = useState<ApiAdminSlot[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    if (!doctorId) {
+      setSlots([]);
+      return;
+    }
+    setLoading(true);
+    fetchAdminSlots({ doctor: Number(doctorId), date })
+      .then(setSlots)
+      .catch((err: unknown) =>
+        setError(err instanceof Error ? err.message : "Could not load slots.")
+      )
+      .finally(() => setLoading(false));
+  }, [doctorId, date]);
+
+  const free = slots.filter((s) => !s.is_booked).length;
+  const taken = slots.length - free;
+
+  function slotLabel(s: ApiAdminSlot): string {
+    if (!s.is_booked) return "Available";
+    if (s.appointment_status === "pending") return "Pending approval";
+    if (s.appointment_status === "booked") return "Booked";
+    return s.appointment_status ?? "Booked";
+  }
+
+  return (
+    <section>
+      <h2>Slots</h2>
+      <p className="meta">
+        See every slot for a doctor on a date, and who holds it. Slots
+        are created from the weekly availability above.
+      </p>
+      {error ? <p className="sample-note">{error}</p> : null}
+      <div className="form-row">
+        <select value={doctorId} onChange={(e) => setDoctorId(e.target.value)} aria-label="Doctor">
+          <option value="">Choose a doctor</option>
+          {doctors.map((d) => (
+            <option key={d.id} value={d.id}>{d.name}</option>
+          ))}
+        </select>
+        <label htmlFor="slot-date">Date</label>
+        <input id="slot-date" type="date" value={date} onChange={(e) => setDate(e.target.value)} />
+      </div>
+      {doctorId && !loading ? (
+        <p className="meta">
+          {slots.length} slots · {free} available · {taken} taken
+        </p>
+      ) : null}
+      {loading ? <p>Loading slots…</p> : null}
+      {doctorId && !loading && slots.length === 0 ? (
+        <p>No slots for this doctor on this date. Add weekly hours above and press Generate slots.</p>
+      ) : null}
+      {slots.length > 0 ? (
+        <table className="table">
+          <thead>
+            <tr><th>Time</th><th>Status</th><th>Patient</th></tr>
+          </thead>
+          <tbody>
+            {slots.map((s) => (
+              <tr key={s.id}>
+                <td>{formatTime12h(s.start_time)} – {formatTime12h(s.end_time)}</td>
+                <td>
+                  <span className={`badge ${s.is_booked ? "" : "badge-free"}`}>{slotLabel(s)}</span>
+                </td>
+                <td>{s.patient_name ?? "—"}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      ) : null}
+    </section>
   );
 }
 

@@ -121,7 +121,48 @@ After pulling Day 6, run `python manage.py migrate` and
 columns and the demo photos are there. Then run the backend and the
 frontend as before.
 
-Day 7 will add: advanced search filters and availability management,
+## Day 7 status
+
+Day 7 fixes a real gap Usman found while running the project: slots
+came only from the seed, nobody could see or control them, and anyone
+could register as a doctor. Now the admin is in control.
+
+- Admin creates doctors: public registration is patients only — a
+  doctor role is rejected with "Doctors are added by admin only".
+  Staff add a doctor from the admin dashboard
+  (`POST /api/admin/doctors/`), which creates the login user and the
+  doctor profile in one call, with the username and password the admin
+  sets. The register page no longer offers a doctor option.
+- Weekly availability: a doctor has weekly hours
+  (`DoctorAvailability`, migration 0003, weekday 0=Monday..6=Sunday,
+  start/end time, slot length). The seed sets Mon-Sat, morning
+  09:00-12:00 and evening 16:00-18:00, Sunday off, and slots are
+  generated from those hours for the next 7 days. The admin sets hours
+  per doctor in the admin dashboard and presses Generate slots
+  (`POST /api/admin/availability/generate/`, next 14 days, skips past
+  times and existing slots).
+- Slot visibility: the admin Slots view (`GET /api/admin/slots/`,
+  filter by doctor and date) shows every slot as Available (green),
+  Pending approval (amber) or Booked (grey) with the patient name.
+  The doctor dashboard has a My slots section for today and tomorrow.
+- Appointment request: when a doctor/date has no free slot, the
+  booking page shows "No slots left? Request an appointment" with a
+  small form (preferred time, in-person/video, reason). The patient
+  sees the request in My requests with plain status — Pending
+  approval, Approved ("Approved ho gai hai"), Declined. The doctor
+  sees requests separately from slot bookings and approves or declines
+  them (`POST /api/appointment-requests/<id>/approve/` or `/decline/`,
+  owning doctor only, pending only). Approving creates the slot if
+  needed, makes a booked appointment (with a Jitsi link for video),
+  and fails if that time is already booked. Declining creates nothing.
+  The old slot-booking pending/approve flow is unchanged.
+
+After pulling Day 7, run `python manage.py migrate` and
+`python manage.py seed_demo_data` again in the backend, so the new
+tables, weekly hours and slots are there. Then run the backend and the
+frontend as before.
+
+Day 8 will add: advanced search filters and availability management,
 plus final polish and README.
 
 ## Backend setup

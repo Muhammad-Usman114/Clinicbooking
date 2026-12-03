@@ -6,12 +6,20 @@ import DashboardLayout from "@/components/DashboardLayout";
 import StatusBadge from "@/components/StatusBadge";
 import {
   approveAppointment,
+  approveAppointmentRequest,
   declineAppointment,
+  declineAppointmentRequest,
+  fetchAppointmentRequests,
   fetchDoctorPending,
   fetchDoctorToday,
+  fetchMe,
+  fetchSlots,
+  formatDayLabel,
   formatTime12h,
   isLoggedIn,
   type ApiAppointment,
+  type ApiAppointmentRequest,
+  type ApiTimeSlot,
 } from "@/lib/api";
 
 const NAV = [
@@ -37,25 +45,48 @@ function VideoButton({ appt }: { appt: ApiAppointment }) {
 export default function DoctorDashboardPage() {
   const [appointments, setAppointments] = useState<ApiAppointment[]>([]);
   const [pending, setPending] = useState<ApiAppointment[]>([]);
+  const [requests, setRequests] = useState<ApiAppointmentRequest[]>([]);
+  const [mySlots, setMySlots] = useState<ApiTimeSlot[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [busyId, setBusyId] = useState<number | null>(null);
+  const [requestBusyId, setRequestBusyId] = useState<number | null>(null);
   const [loggedIn] = useState(() => isLoggedIn());
+
+  const todayIso = new Date().toISOString().slice(0, 10);
+  const tomorrowIso = new Date(Date.now() + 86400000).toISOString().slice(0, 10);
 
   useEffect(() => {
     if (!loggedIn) {
       setLoading(false);
       return;
     }
-    Promise.all([fetchDoctorToday(), fetchDoctorPending()])
-      .then(([today, pend]) => {
+    Promise.all([fetchDoctorToday(), fetchDoctorPending(), fetchAppointmentRequests()])
+      .then(([today, pend, reqs]) => {
         setAppointments(today);
         setPending(pend);
+        setRequests(reqs.filter((r) => r.status === "pending"));
       })
       .catch((err: unknown) =>
         setError(err instanceof Error ? err.message : "Could not load today's appointments.")
       )
       .finally(() => setLoading(false));
+    // Day 7: my own slots for today and tomorrow, so the doctor can see
+    // which times are free and which are taken.
+    fetchMe()
+      .then((me) => {
+        if (!me.doctor_id) return;
+        return Promise.all([
+          fetchSlots(me.doctor_id, todayIso),
+          fetchSlots(me.doctor_id, tomorrowIso),
+        ]);
+      })
+      .then((lists) => {
+        if (lists) setMySlots([...(lists[0] ?? []), ...(lists[1] ?? [])]);
+      })
+      .catch(() => {
+        // Slots are a nice-to-have here; the queue above still works.
+      });
   }, [loggedIn]);
 
   async function onApprove(id: number) {
@@ -85,6 +116,32 @@ export default function DoctorDashboardPage() {
       setError(err instanceof Error ? err.message : "Decline failed.");
     } finally {
       setBusyId(null);
+    }
+  }
+
+  async function onApproveRequest(id: number) {
+    setRequestBusyId(id);
+    setError("");
+    try {
+      await approveAppointmentRequest(id);
+      setRequests((prev) => prev.filter((r) => r.id !== id));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Approve failed.");
+    } finally {
+      setRequestBusyId(null);
+    }
+  }
+
+  async function onDeclineRequest(id: number) {
+    setRequestBusyId(id);
+    setError("");
+    try {
+      await declineAppointmentRequest(id);
+      setRequests((prev) => prev.filter((r) => r.id !== id));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Decline failed.");
+    } finally {
+      setRequestBusyId(null);
     }
   }
 
@@ -150,6 +207,65 @@ export default function DoctorDashboardPage() {
                     </button>
                   </div>
                 </div>
+              ))}
+            </div>
+          )}
+
+          <h2>Appointment requests</h2>
+          <p>
+            Patients who found no free slot and asked for a time instead.
+            Approve to create that slot and confirm the visit, or decline
+            and nothing is booked.
+          </p>
+          {requests.length === 0 ? (
+            <p>No appointment requests.</p>
+          ) : (
+            <div className="grid">
+              {requests.map((r) => (
+                <div className="card" key={r.id}>
+                  <h3>{r.patient_name}</h3>
+                  <p className="meta">
+                    {formatDayLabel(r.requested_date)}, {r.requested_date} at {formatTime12h(r.requested_time)}
+                  </p>
+                  <p className="meta">
+                    {r.consultation_type === "video" ? "Video call" : "In-person at clinic"}
+                    {r.reason ? ` · ${r.reason}` : ""}
+                  </p>
+                  <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 8 }}>
+                    <button
+                      className="btn"
+                      onClick={() => onApproveRequest(r.id)}
+                      disabled={requestBusyId === r.id}
+                    >
+                      {requestBusyId === r.id ? "Working…" : "Approve"}
+                    </button>
+                    <button
+                      className="btn btn-outline"
+                      onClick={() => onDeclineRequest(r.id)}
+                      disabled={requestBusyId === r.id}
+                    >
+                      Decline
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+
+          <h2>My slots</h2>
+          <p>Your times for today and tomorrow — free or taken, at a glance. The admin sets your weekly hours.</p>
+          {mySlots.length === 0 ? (
+            <p>No slots for today or tomorrow yet.</p>
+          ) : (
+            <div className="slot-grid">
+              {mySlots.map((s) => (
+                <span
+                  key={s.id}
+                  className={`slot ${s.is_booked ? "slot-booked" : "slot-avail"}`}
+                >
+                  {formatDayLabel(s.date)} {formatTime12h(s.start_time)}
+                  {s.is_booked ? " · Taken" : " · Free"}
+                </span>
               ))}
             </div>
           )}

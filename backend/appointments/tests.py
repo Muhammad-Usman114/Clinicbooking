@@ -5,8 +5,10 @@ from django.urls import reverse
 
 from appointments.models import (
     Appointment,
+    AppointmentRequest,
     Clinic,
     Doctor,
+    DoctorAvailability,
     Patient,
     Review,
     Speciality,
@@ -117,31 +119,24 @@ class AuthAndBookingTests(TestCase):
         self.assertIn("access", data)
         self.assertIn("refresh", data)
 
-    def test_register_doctor_needs_speciality(self):
+    def test_register_as_doctor_is_blocked(self):
+        """Day 7: public registration can no longer create doctors."""
         response = self.client.post(
             "/api/auth/register/",
             {
                 "username": "doc1",
                 "email": "doc1@example.com",
                 "password": "strongpass123",
-                "role": "doctor",
-            },
-            content_type="application/json",
-        )
-        self.assertEqual(response.status_code, 400)
-        response = self.client.post(
-            "/api/auth/register/",
-            {
-                "username": "doc1",
-                "email": "doc1@example.com",
-                "password": "strongpass123",
+                "first_name": "Doc",
+                "last_name": "One",
                 "role": "doctor",
                 "speciality": Speciality.objects.first().id,
             },
             content_type="application/json",
         )
-        self.assertEqual(response.status_code, 201, response.content)
-        self.assertEqual(response.json()["role"], "doctor")
+        self.assertEqual(response.status_code, 400, response.content)
+        self.assertIn("admin", str(response.content).lower())
+        self.assertFalse(User.objects.filter(username="doc1").exists())
 
     def test_me_returns_role(self):
         self.register_patient()
@@ -588,20 +583,17 @@ class ReviewApiTests(TestCase):
         self.assertEqual(response.status_code, 400)
 
     def test_doctor_cannot_write_review(self):
-        response = self.client.post(
-            "/api/auth/register/",
-            {
-                "username": "doc2",
-                "email": "doc2@example.com",
-                "password": "strongpass123",
-                "first_name": "Doc",
-                "last_name": "Two",
-                "role": "doctor",
-                "speciality": Speciality.objects.first().id,
-            },
-            content_type="application/json",
+        # Day 7: doctors are created by the admin, not by registration.
+        user = User.objects.create_user(
+            username="doc2",
+            email="doc2@example.com",
+            password="strongpass123",
+            first_name="Doc",
+            last_name="Two",
         )
-        self.assertEqual(response.status_code, 201, response.content)
+        Doctor.objects.create(
+            user=user, speciality=Speciality.objects.first(), is_available=True
+        )
         self.auth_client("doc2")
         response = self.client.post(
             "/api/reviews/",
@@ -803,3 +795,334 @@ class AdminApiTests(TestCase):
         self.assertEqual(stats["clinics"], 3)
         self.assertEqual(stats["specialities"], 6)
         self.assertEqual(stats["patients"], 3)
+
+
+class Day7AdminControlTests(TestCase):
+    """Day 7: admin creates doctors, weekly availability controls slots,
+    and patients can request an appointment when slots are full."""
+
+    def setUp(self):
+        call_command("seed_demo_data")
+        self.staff = User.objects.create_user(
+            username="admin1", password="adminpass123", is_staff=True
+        )
+        self.doctor = Doctor.objects.first()
+        self.speciality = Speciality.objects.first()
+        self.clinic = Clinic.objects.first()
+
+    def register_patient(self, username="patient1"):
+        response = self.client.post(
+            "/api/auth/register/",
+            {
+                "username": username,
+                "email": f"{username}@example.com",
+                "password": "strongpass123",
+                "first_name": "Test",
+                "last_name": "Patient",
+                "role": "patient",
+                "phone": "03001234567",
+            },
+            content_type="application/json",
+        )
+        self.assertEqual(response.status_code, 201, response.content)
+        return response.json()
+
+    def auth_client(self, username, password="strongpass123"):
+        response = self.client.post(
+            "/api/auth/token/",
+            {"username": username, "password": password},
+            content_type="application/json",
+        )
+        self.assertEqual(response.status_code, 200, response.content)
+        token = response.json()["access"]
+        self.client.defaults["HTTP_AUTHORIZATION"] = f"Bearer {token}"
+
+    def auth_staff(self):
+        self.client.defaults.pop("HTTP_AUTHORIZATION", None)
+        self.auth_client("admin1", "adminpass123")
+
+    def login_doctor(self, doctor):
+        user = doctor.user
+        user.set_password("docpass123")
+        user.save()
+        self.client.defaults.pop("HTTP_AUTHORIZATION", None)
+        self.auth_client(user.username, "docpass123")
+
+    def make_request(self, date, time_str, consultation_type="video"):
+        self.register_patient()
+        self.auth_client("patient1")
+        response = self.client.post(
+            "/api/appointment-requests/",
+            {
+                "doctor": self.doctor.id,
+                "requested_date": date,
+                "requested_time": time_str,
+                "consultation_type": consultation_type,
+                "reason": "No slot was free",
+            },
+            content_type="application/json",
+        )
+        self.assertEqual(response.status_code, 201, response.content)
+        return response.json()
+
+    def test_admin_can_create_doctor_and_doctor_can_log_in(self):
+        self.auth_staff()
+        response = self.client.post(
+            "/api/admin/doctors/",
+            {
+                "username": "dr.newdoc",
+                "first_name": "New",
+                "last_name": "Doc",
+                "email": "newdoc@example.com",
+                "password": "docpass123",
+                "speciality": self.speciality.id,
+                "clinic": self.clinic.id,
+                "fee": "2200",
+                "qualification": "MBBS",
+                "experience_years": 5,
+                "offers_video": True,
+            },
+            content_type="application/json",
+        )
+        self.assertEqual(response.status_code, 201, response.content)
+        self.assertEqual(response.json()["name"], "New Doc")
+        self.assertEqual(Doctor.objects.count(), 7)
+        # The new doctor can log in with the password the admin set.
+        self.client.defaults.pop("HTTP_AUTHORIZATION", None)
+        self.auth_client("dr.newdoc", "docpass123")
+        me = self.client.get("/api/auth/me/")
+        self.assertEqual(me.json()["role"], "doctor")
+
+    def test_non_staff_cannot_create_doctor(self):
+        self.register_patient()
+        self.auth_client("patient1")
+        response = self.client.post(
+            "/api/admin/doctors/",
+            {
+                "username": "dr.sneaky",
+                "first_name": "Sneaky",
+                "last_name": "Doc",
+                "password": "docpass123",
+                "speciality": self.speciality.id,
+            },
+            content_type="application/json",
+        )
+        self.assertEqual(response.status_code, 403)
+        self.assertFalse(User.objects.filter(username="dr.sneaky").exists())
+
+    def test_availability_generate_creates_slots_on_right_weekdays_only(self):
+        from datetime import date, timedelta
+
+        self.auth_staff()
+        # A fresh doctor with one session: tomorrow's weekday, 09:00-12:00.
+        doctor = Doctor.objects.create(
+            user=User.objects.create_user(username="dr.temp"),
+            speciality=self.speciality,
+            clinic=self.clinic,
+        )
+        tomorrow = date.today() + timedelta(days=1)
+        weekday = tomorrow.weekday()
+        response = self.client.post(
+            "/api/admin/availability/",
+            {
+                "doctor": doctor.id,
+                "weekday": weekday,
+                "start_time": "09:00",
+                "end_time": "12:00",
+                "slot_minutes": 60,
+                "is_active": True,
+            },
+            content_type="application/json",
+        )
+        self.assertEqual(response.status_code, 201, response.content)
+        response = self.client.post(
+            "/api/admin/availability/generate/",
+            {"doctor": doctor.id, "days_ahead": 7},
+            content_type="application/json",
+        )
+        self.assertEqual(response.status_code, 200, response.content)
+        # Only tomorrow falls on that weekday in the next 7 days.
+        self.assertEqual(response.json()["created"], 3)
+        slots = TimeSlot.objects.filter(doctor=doctor)
+        self.assertEqual(slots.count(), 3)
+        self.assertTrue(all(s.date.weekday() == weekday for s in slots))
+        # Generating again creates nothing; an inactive row creates none.
+        response = self.client.post(
+            "/api/admin/availability/generate/",
+            {"doctor": doctor.id, "days_ahead": 7},
+            content_type="application/json",
+        )
+        self.assertEqual(response.json()["created"], 0)
+        row = DoctorAvailability.objects.get(doctor=doctor)
+        row.is_active = False
+        row.save()
+        TimeSlot.objects.filter(doctor=doctor).delete()
+        response = self.client.post(
+            "/api/admin/availability/generate/",
+            {"doctor": doctor.id, "days_ahead": 7},
+            content_type="application/json",
+        )
+        self.assertEqual(response.json()["created"], 0)
+
+    def test_availability_crud_staff_only(self):
+        self.register_patient()
+        self.auth_client("patient1")
+        response = self.client.post(
+            "/api/admin/availability/",
+            {
+                "doctor": self.doctor.id,
+                "weekday": 0,
+                "start_time": "09:00",
+                "end_time": "12:00",
+            },
+            content_type="application/json",
+        )
+        self.assertEqual(response.status_code, 403)
+        self.auth_staff()
+        response = self.client.post(
+            "/api/admin/availability/",
+            {
+                "doctor": self.doctor.id,
+                "weekday": 6,
+                "start_time": "10:00",
+                "end_time": "12:00",
+            },
+            content_type="application/json",
+        )
+        self.assertEqual(response.status_code, 201, response.content)
+        row_id = response.json()["id"]
+        response = self.client.delete(f"/api/admin/availability/{row_id}/")
+        self.assertEqual(response.status_code, 204)
+        self.assertFalse(DoctorAvailability.objects.filter(pk=row_id).exists())
+
+    def test_admin_slots_endpoint_shows_slot_state(self):
+        self.register_patient()
+        self.auth_client("patient1")
+        response = self.client.get(
+            f"/api/admin/slots/?doctor={self.doctor.id}"
+        )
+        self.assertEqual(response.status_code, 403)
+        self.auth_staff()
+        response = self.client.get(
+            f"/api/admin/slots/?doctor={self.doctor.id}"
+        )
+        self.assertEqual(response.status_code, 200, response.content)
+        slots = response.json()
+        self.assertGreater(len(slots), 0)
+        booked = [s for s in slots if s["is_booked"]]
+        free = [s for s in slots if not s["is_booked"]]
+        self.assertTrue(booked)
+        self.assertTrue(free)
+        self.assertIn("appointment_status", booked[0])
+        self.assertIn("patient_name", booked[0])
+
+    def test_request_approve_creates_slot_and_booked_appointment(self):
+        from datetime import date, timedelta
+
+        req_date = str(date.today() + timedelta(days=5))
+        data = self.make_request(req_date, "13:00", "video")
+        self.assertEqual(data["status"], "pending")
+        # 13:00 is not a generated slot hour, so no slot exists yet.
+        self.assertFalse(
+            TimeSlot.objects.filter(
+                doctor=self.doctor, date=req_date, start_time="13:00"
+            ).exists()
+        )
+        self.login_doctor(self.doctor)
+        response = self.client.post(
+            f"/api/appointment-requests/{data['id']}/approve/",
+            content_type="application/json",
+        )
+        self.assertEqual(response.status_code, 200, response.content)
+        data = response.json()
+        self.assertEqual(data["status"], "approved")
+        self.assertIsNotNone(data["appointment_id"])
+        slot = TimeSlot.objects.get(
+            doctor=self.doctor, date=req_date, start_time="13:00"
+        )
+        self.assertTrue(slot.is_booked)
+        appointment = Appointment.objects.get(pk=data["appointment_id"])
+        self.assertEqual(appointment.status, "booked")
+        self.assertEqual(appointment.slot_id, slot.id)
+        self.assertEqual(
+            appointment.video_meeting_url,
+            f"https://meet.jit.si/clinicbook-{appointment.id}",
+        )
+
+    def test_request_decline_creates_nothing(self):
+        from datetime import date, timedelta
+
+        req_date = str(date.today() + timedelta(days=5))
+        data = self.make_request(req_date, "13:00", "in_person")
+        self.login_doctor(self.doctor)
+        response = self.client.post(
+            f"/api/appointment-requests/{data['id']}/decline/",
+            content_type="application/json",
+        )
+        self.assertEqual(response.status_code, 200, response.content)
+        self.assertEqual(response.json()["status"], "declined")
+        self.assertFalse(
+            TimeSlot.objects.filter(
+                doctor=self.doctor, date=req_date, start_time="13:00"
+            ).exists()
+        )
+        self.assertEqual(Appointment.objects.count(), 2)  # seed demo ones only
+
+    def test_request_approve_on_already_booked_time_fails(self):
+        # A normal slot booking holds its slot, so the same time cannot
+        # be approved for a request.
+        slot = TimeSlot.objects.filter(
+            doctor=self.doctor, is_booked=False
+        ).first()
+        self.register_patient()
+        self.auth_client("patient1")
+        created = self.client.post(
+            "/api/appointments/",
+            {"slot": slot.id, "reason": "Checkup"},
+            content_type="application/json",
+        )
+        self.assertEqual(created.status_code, 201, created.content)
+        req = self.client.post(
+            "/api/appointment-requests/",
+            {
+                "doctor": self.doctor.id,
+                "requested_date": str(slot.date),
+                "requested_time": str(slot.start_time)[:5],
+                "consultation_type": "in_person",
+            },
+            content_type="application/json",
+        )
+        self.assertEqual(req.status_code, 201, req.content)
+        self.login_doctor(self.doctor)
+        response = self.client.post(
+            f"/api/appointment-requests/{req.json()['id']}/approve/",
+            content_type="application/json",
+        )
+        self.assertEqual(response.status_code, 400, response.content)
+        req_obj = AppointmentRequest.objects.get(pk=req.json()["id"])
+        self.assertEqual(req_obj.status, "pending")
+        self.assertIsNone(req_obj.appointment)
+
+    def test_request_past_date_is_rejected(self):
+        from datetime import date, timedelta
+
+        self.register_patient()
+        self.auth_client("patient1")
+        response = self.client.post(
+            "/api/appointment-requests/",
+            {
+                "doctor": self.doctor.id,
+                "requested_date": str(date.today() - timedelta(days=1)),
+                "requested_time": "10:00",
+            },
+            content_type="application/json",
+        )
+        self.assertEqual(response.status_code, 400)
+
+    def test_seed_creates_weekly_availability(self):
+        rows = DoctorAvailability.objects.filter(doctor=self.doctor)
+        self.assertEqual(rows.count(), 12)  # Mon-Sat, morning + evening
+        self.assertFalse(rows.filter(weekday=6).exists())  # Sunday off
+        self.assertTrue(
+            TimeSlot.objects.filter(doctor=self.doctor).count() > 0
+        )

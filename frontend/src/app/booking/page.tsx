@@ -5,6 +5,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import {
   createAppointment,
+  createAppointmentRequest,
   fetchDoctors,
   fetchSlots,
   formatTime12h,
@@ -35,6 +36,15 @@ function BookingForm() {
   const [booking, setBooking] = useState(false);
   const [booked, setBooked] = useState(false);
   const [loggedIn] = useState(() => isLoggedIn());
+  // Day 7: request a time when no slot is free.
+  const [showRequest, setShowRequest] = useState(false);
+  const [requestTime, setRequestTime] = useState("10:00");
+  const [requestReason, setRequestReason] = useState("");
+  const [requestBusy, setRequestBusy] = useState(false);
+  const [requestSent, setRequestSent] = useState(false);
+  const [requestError, setRequestError] = useState("");
+
+  const freeSlots = slots.filter((s) => !s.is_booked);
 
   useEffect(() => {
     fetchDoctors()
@@ -85,6 +95,30 @@ function BookingForm() {
       setError(err instanceof Error ? err.message : "Booking failed. Try another slot.");
     } finally {
       setBooking(false);
+    }
+  }
+
+  async function sendRequest() {
+    if (!doctorId || !loggedIn) {
+      router.push("/login");
+      return;
+    }
+    setRequestBusy(true);
+    setRequestError("");
+    try {
+      await createAppointmentRequest({
+        doctor: Number(doctorId),
+        requested_date: date,
+        requested_time: requestTime,
+        consultation_type: consultationType,
+        reason: requestReason.trim(),
+      });
+      setRequestSent(true);
+      setShowRequest(false);
+    } catch (err) {
+      setRequestError(err instanceof Error ? err.message : "Request failed. Try again.");
+    } finally {
+      setRequestBusy(false);
     }
   }
 
@@ -143,6 +177,90 @@ function BookingForm() {
             ))}
           </div>
         </>
+      ) : null}
+
+      {doctorId && date && !loading && freeSlots.length === 0 ? (
+        <div className="card" style={{ marginTop: 20 }}>
+          <h3>No slots left?</h3>
+          <p className="meta">
+            All times for {selectedDoctor?.name ?? "this doctor"} on {date} are
+            taken. Ask for a time instead — if the doctor is free, they will
+            approve it and you will see Approved on your dashboard.
+          </p>
+          {requestSent ? (
+            <p style={{ color: "var(--green)", fontWeight: 700 }}>
+              Request sent, doctor approval ka wait hai.{" "}
+              <Link href="/patient">See it on your patient dashboard</Link>.
+            </p>
+          ) : (
+            <>
+              {!showRequest ? (
+                <p style={{ marginTop: 12 }}>
+                  <button
+                    className="btn btn-outline"
+                    onClick={() => {
+                      if (!loggedIn) {
+                        router.push("/login");
+                        return;
+                      }
+                      setShowRequest(true);
+                    }}
+                  >
+                    Request an appointment
+                  </button>
+                </p>
+              ) : (
+                <>
+                  {requestError ? <p className="sample-note">{requestError}</p> : null}
+                  <label htmlFor="request-time">Preferred time</label>
+                  <input
+                    id="request-time"
+                    type="time"
+                    value={requestTime}
+                    onChange={(e) => setRequestTime(e.target.value)}
+                  />
+                  <label>How do you want to consult?</label>
+                  <div className="consult-choice" role="radiogroup" aria-label="Consultation type">
+                    <label className="filter-option">
+                      <input
+                        type="radio"
+                        name="request-consultation"
+                        checked={consultationType === "in_person"}
+                        onChange={() => setConsultationType("in_person")}
+                      />
+                      In-person at clinic
+                    </label>
+                    <label className="filter-option">
+                      <input
+                        type="radio"
+                        name="request-consultation"
+                        checked={consultationType === "video"}
+                        onChange={() => setConsultationType("video")}
+                      />
+                      Video call
+                    </label>
+                  </div>
+                  <label htmlFor="request-reason">Reason for visit (optional)</label>
+                  <input
+                    id="request-reason"
+                    type="text"
+                    placeholder="e.g. Fever for 3 days"
+                    value={requestReason}
+                    onChange={(e) => setRequestReason(e.target.value)}
+                  />
+                  <p style={{ marginTop: 16 }}>
+                    <button className="btn" onClick={sendRequest} disabled={requestBusy}>
+                      {requestBusy ? "Sending…" : "Send request"}
+                    </button>{" "}
+                    <button className="btn btn-outline" onClick={() => setShowRequest(false)}>
+                      Cancel
+                    </button>
+                  </p>
+                </>
+              )}
+            </>
+          )}
+        </div>
       ) : null}
 
       {selectedSlot ? (

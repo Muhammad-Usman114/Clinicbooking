@@ -50,6 +50,84 @@ class Doctor(models.Model):
         return f"Dr. {self.user.get_full_name() or self.user.username}"
 
 
+class DoctorAvailability(models.Model):
+    """Day 7: weekly working hours for one doctor, set by the admin.
+
+    weekday 0 = Monday .. 6 = Sunday. One row is one session, e.g.
+    Monday 09:00-12:00. Slots are generated from these rows, so the
+    admin decides which days and timings a doctor is available.
+    """
+
+    WEEKDAYS = [
+        (0, "Monday"),
+        (1, "Tuesday"),
+        (2, "Wednesday"),
+        (3, "Thursday"),
+        (4, "Friday"),
+        (5, "Saturday"),
+        (6, "Sunday"),
+    ]
+
+    doctor = models.ForeignKey(
+        Doctor, on_delete=models.CASCADE, related_name="availabilities"
+    )
+    weekday = models.PositiveSmallIntegerField(choices=WEEKDAYS)
+    start_time = models.TimeField()
+    end_time = models.TimeField()
+    slot_minutes = models.PositiveSmallIntegerField(default=60)
+    is_active = models.BooleanField(default=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        unique_together = ("doctor", "weekday", "start_time")
+        ordering = ["weekday", "start_time"]
+
+    def __str__(self):
+        return f"{self.doctor} {self.get_weekday_display()} {self.start_time}-{self.end_time}"
+
+
+class AppointmentRequest(models.Model):
+    """Day 7: a patient asks for a time when no free slot exists.
+
+    The doctor approves it (a slot is created if needed and a booked
+    appointment is made) or declines it. No slot is held while the
+    request waits, unlike a normal slot booking.
+    """
+
+    STATUS_CHOICES = [
+        ("pending", "Pending approval"),
+        ("approved", "Approved"),
+        ("declined", "Declined"),
+    ]
+
+    patient = models.ForeignKey(
+        "Patient", on_delete=models.CASCADE, related_name="appointment_requests"
+    )
+    doctor = models.ForeignKey(
+        "Doctor", on_delete=models.CASCADE, related_name="appointment_requests"
+    )
+    requested_date = models.DateField()
+    requested_time = models.TimeField()
+    consultation_type = models.CharField(
+        max_length=20,
+        choices=[("in_person", "In person"), ("video", "Video call")],
+        default="in_person",
+    )
+    reason = models.CharField(max_length=255, blank=True)
+    status = models.CharField(max_length=20, choices=STATUS_CHOICES, default="pending")
+    appointment = models.OneToOneField(
+        "Appointment", on_delete=models.SET_NULL, null=True, blank=True,
+        related_name="request",
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+
+    def __str__(self):
+        return f"{self.patient} requests {self.doctor} on {self.requested_date} {self.requested_time}"
+
+
 class Patient(models.Model):
     """Table 4: patient profile, linked to a user account."""
 

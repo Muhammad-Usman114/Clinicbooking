@@ -6,12 +6,15 @@ import DashboardLayout from "@/components/DashboardLayout";
 import StatusBadge, { statusNote } from "@/components/StatusBadge";
 import {
   cancelAppointment,
+  fetchAppointmentRequests,
   fetchMyAppointments,
   fetchSlots,
+  formatDayLabel,
   formatTime12h,
   isLoggedIn,
   rescheduleAppointment,
   type ApiAppointment,
+  type ApiAppointmentRequest,
   type ApiTimeSlot,
 } from "@/lib/api";
 
@@ -153,6 +156,41 @@ function AppointmentCard({
   );
 }
 
+function requestNote(status: ApiAppointmentRequest["status"]): string {
+  if (status === "pending") return "Doctor approval ka wait hai.";
+  if (status === "approved") return "Approved ho gai hai.";
+  return "Doctor ne decline kar di, dobara book karo.";
+}
+
+function RequestCard({ req }: { req: ApiAppointmentRequest }) {
+  return (
+    <div className="card">
+      <h3>Dr. {req.doctor_name}</h3>
+      <p className="meta">
+        {formatDayLabel(req.requested_date)}, {req.requested_date} at {formatTime12h(req.requested_time)}
+      </p>
+      <p className="meta">
+        Status: <StatusBadge status={req.status === "approved" ? "booked" : req.status} />
+        {req.reason ? ` · ${req.reason}` : ""}
+      </p>
+      <p className={`status-note status-note-${req.status === "approved" ? "booked" : req.status}`}>
+        {requestNote(req.status)}
+      </p>
+      <p className="meta">
+        {req.consultation_type === "video" ? "Video call" : "In-person at clinic"}
+      </p>
+      {req.status === "approved" && req.consultation_type === "video" && req.video_meeting_url ? (
+        <p style={{ marginTop: 8 }}>
+          <a className="btn" href={req.video_meeting_url} target="_blank" rel="noreferrer">
+            Join Video
+          </a>{" "}
+          <span className="meta">Opens in a new tab, no app needed.</span>
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
 const NAV = [
   { href: "/patient", label: "My Appointments" },
   { href: "/booking", label: "Book again" },
@@ -162,6 +200,7 @@ const NAV = [
 
 export default function PatientDashboardPage() {
   const [appointments, setAppointments] = useState<ApiAppointment[]>([]);
+  const [requests, setRequests] = useState<ApiAppointmentRequest[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [loggedIn] = useState(() => isLoggedIn());
@@ -171,8 +210,11 @@ export default function PatientDashboardPage() {
       setLoading(false);
       return;
     }
-    fetchMyAppointments()
-      .then(setAppointments)
+    Promise.all([fetchMyAppointments(), fetchAppointmentRequests()])
+      .then(([appts, reqs]) => {
+        setAppointments(appts);
+        setRequests(reqs);
+      })
       .catch((err: unknown) =>
         setError(err instanceof Error ? err.message : "Could not load appointments.")
       )
@@ -216,6 +258,22 @@ export default function PatientDashboardPage() {
             <div className="grid">
               {upcoming.map((a) => (
                 <AppointmentCard key={a.id} appt={a} onChanged={handleChanged} />
+              ))}
+            </div>
+          )}
+
+          <h2>My requests</h2>
+          <p>
+            Times you asked for when no slot was free. The doctor approves
+            or declines each one — you will see Approved here when it is
+            confirmed.
+          </p>
+          {requests.length === 0 ? (
+            <p>No requests yet.</p>
+          ) : (
+            <div className="grid">
+              {requests.map((r) => (
+                <RequestCard key={r.id} req={r} />
               ))}
             </div>
           )}

@@ -1,8 +1,10 @@
-"""Seed demo data so the API returns real data (Day 2).
+"""Seed demo data so the API returns real data (Day 2, Day 7).
 
-Creates 6 specialities, 3 clinics, 6 doctors (one per speciality) and
-hourly TimeSlots for today and the next 2 days, with a few slots already
-booked so the booking picker shows both available and booked states.
+Creates 6 specialities, 3 clinics, 6 doctors (one per speciality),
+weekly availability for each doctor (Mon-Sat, morning and evening,
+Day 7) and hourly TimeSlots generated from that availability for the
+next 7 days, with a few slots already booked so the booking picker
+shows both available and booked states.
 
 Idempotent: safe to run more than once; existing rows are reused.
 
@@ -19,11 +21,13 @@ from appointments.models import (
     Appointment,
     Clinic,
     Doctor,
+    DoctorAvailability,
     Patient,
     Review,
     Speciality,
     TimeSlot,
 )
+from appointments.slot_utils import generate_slots
 
 User = get_user_model()
 
@@ -53,7 +57,18 @@ DOCTORS = [
     ("Ahmed Raza", "Neurology", "Skin Health Centre", "MBBS, FCPS (Neurology)", 14, 3500, "https://randomuser.me/api/portraits/men/22.jpg"),
 ]
 
-SLOT_HOURS = [9, 10, 11, 12, 16, 17, 18]
+# Day 7: the admin decides a doctor's week. Seed Mon-Sat, morning
+# 09:00-12:00 and evening 16:00-18:00, Sunday off. Slots are generated
+# from these rows for the next 7 days.
+AVAILABILITY = [
+    # (weekday 0=Mon..6=Sun, start hour, end hour)
+    (0, 9, 12), (0, 16, 18),
+    (1, 9, 12), (1, 16, 18),
+    (2, 9, 12), (2, 16, 18),
+    (3, 9, 12), (3, 16, 18),
+    (4, 9, 12), (4, 16, 18),
+    (5, 9, 12), (5, 16, 18),
+]
 # (doctor index, day offset, hour) slots that start out booked, so the
 # booking picker shows both states.
 BOOKED = {(0, 0, 9), (0, 0, 10), (1, 1, 11), (3, 0, 16), (5, 2, 9)}
@@ -102,27 +117,35 @@ class Command(BaseCommand):
             doctors.append(doctor)
 
         today = timezone.localdate()
+        # Day 7: weekly hours first, then slots from those hours.
+        for doctor in doctors:
+            for weekday, start_hour, end_hour in AVAILABILITY:
+                DoctorAvailability.objects.get_or_create(
+                    doctor=doctor,
+                    weekday=weekday,
+                    start_time=time(start_hour, 0),
+                    defaults={
+                        "end_time": time(end_hour, 0),
+                        "slot_minutes": 60,
+                        "is_active": True,
+                    },
+                )
         slots_created = 0
-        for day_offset in range(3):
-            slot_date = today + timedelta(days=day_offset)
-            for i, doctor in enumerate(doctors):
-                for hour in SLOT_HOURS:
-                    _, created = TimeSlot.objects.get_or_create(
-                        doctor=doctor,
-                        date=slot_date,
-                        start_time=time(hour, 0),
-                        defaults={
-                            "end_time": time(hour + 1, 0),
-                            "is_booked": (i, day_offset, hour) in BOOKED,
-                        },
-                    )
-                    slots_created += int(created)
+        for doctor in doctors:
+            slots_created += generate_slots(doctor, today, 7)
+        # A few slots start out booked so the picker shows both states.
+        for doctor_index, day_offset, hour in BOOKED:
+            TimeSlot.objects.filter(
+                doctor=doctors[doctor_index],
+                date=today + timedelta(days=day_offset),
+                start_time=time(hour, 0),
+            ).update(is_booked=True)
 
         self.stdout.write(
             self.style.SUCCESS(
                 f"Seeded {len(specialities)} specialities, {len(clinics)} clinics, "
                 f"{len(doctors)} doctors and {slots_created} new time slots "
-                f"(from {today} for 3 days)."
+                f"(from {today} for 7 days, from weekly availability)."
             )
         )
 

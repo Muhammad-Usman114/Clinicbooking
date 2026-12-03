@@ -1,49 +1,118 @@
 from django.contrib.auth import get_user_model
 from django.db import transaction
+from django.utils import timezone
 from rest_framework import serializers
 
-from .models import Appointment, Clinic, Doctor, Patient, Review, Speciality, TimeSlot
+from .models import (
+    Appointment,
+    AppointmentRequest,
+    Clinic,
+    Doctor,
+    DoctorAvailability,
+    Patient,
+    Review,
+    Speciality,
+    TimeSlot,
+)
 
 User = get_user_model()
 
 
 class RegisterSerializer(serializers.ModelSerializer):
-    """Create a User plus a Patient or Doctor profile (Day 3)."""
+    """Create a User plus a Patient profile (Day 3, Day 7).
+
+    Day 7: public registration is patients only. Anyone could register
+    as a doctor before, which meant the clinic had no control over who
+    appears as a doctor. Doctors are now added by the admin only
+    (see AdminDoctorCreateSerializer).
+    """
 
     password = serializers.CharField(write_only=True, min_length=8)
+    # "doctor" stays an accepted value here so validate() can reject it
+    # with the plain message below instead of a generic choice error.
     role = serializers.ChoiceField(choices=["patient", "doctor"], default="patient")
-    speciality = serializers.PrimaryKeyRelatedField(
-        queryset=Speciality.objects.all(), required=False, allow_null=True
-    )
     phone = serializers.CharField(max_length=20, required=False, allow_blank=True)
 
     class Meta:
         model = User
         fields = [
             "username", "email", "password", "first_name", "last_name",
-            "role", "speciality", "phone",
+            "role", "phone",
         ]
 
     def validate(self, attrs):
-        if attrs.get("role") == "doctor" and not attrs.get("speciality"):
+        if attrs.get("role") == "doctor":
             raise serializers.ValidationError(
-                {"speciality": "Doctors must pick a speciality."}
+                {"role": "Doctors are added by admin only."}
             )
         return attrs
 
     def create(self, validated_data):
-        role = validated_data.pop("role")
-        speciality = validated_data.pop("speciality", None)
+        validated_data.pop("role", None)
         phone = validated_data.pop("phone", "")
         password = validated_data.pop("password")
         user = User(**validated_data)
         user.set_password(password)
         user.save()
-        if role == "doctor":
-            Doctor.objects.create(user=user, speciality=speciality, is_available=True)
-        else:
-            Patient.objects.create(user=user, phone=phone)
+        Patient.objects.create(user=user, phone=phone)
         return user
+
+
+class AdminDoctorCreateSerializer(serializers.Serializer):
+    """Day 7: staff-only doctor creation (POST /api/admin/doctors/).
+
+    Creates the login User and the Doctor profile in one call, so the
+    admin decides who is a doctor. The new doctor logs in with the
+    username and password the admin sets here.
+    """
+
+    username = serializers.CharField(max_length=150)
+    first_name = serializers.CharField(max_length=150)
+    last_name = serializers.CharField(max_length=150)
+    email = serializers.EmailField(required=False, allow_blank=True)
+    password = serializers.CharField(write_only=True, min_length=8)
+    speciality = serializers.PrimaryKeyRelatedField(queryset=Speciality.objects.all())
+    clinic = serializers.PrimaryKeyRelatedField(
+        queryset=Clinic.objects.all(), required=False, allow_null=True
+    )
+    fee = serializers.DecimalField(max_digits=8, decimal_places=2, default=0)
+    qualification = serializers.CharField(max_length=200, required=False, allow_blank=True)
+    experience_years = serializers.IntegerField(min_value=0, default=0)
+    bio = serializers.CharField(required=False, allow_blank=True)
+    photo_url = serializers.URLField(required=False, allow_blank=True)
+    offers_video = serializers.BooleanField(default=True)
+
+    def validate_username(self, value):
+        if User.objects.filter(username=value).exists():
+            raise serializers.ValidationError("This username is already taken.")
+        return value
+
+    def create(self, validated_data):
+        password = validated_data.pop("password")
+        speciality = validated_data.pop("speciality")
+        clinic = validated_data.pop("clinic", None)
+        fee = validated_data.pop("fee", 0)
+        qualification = validated_data.pop("qualification", "")
+        experience_years = validated_data.pop("experience_years", 0)
+        bio = validated_data.pop("bio", "")
+        photo_url = validated_data.pop("photo_url", "")
+        offers_video = validated_data.pop("offers_video", True)
+        user = User(**validated_data)
+        user.set_password(password)
+        user.save()
+        doctor = Doctor.objects.create(
+            user=user,
+            speciality=speciality,
+            clinic=clinic,
+            fee=fee,
+            qualification=qualification,
+            experience_years=experience_years,
+            bio=bio,
+            photo_url=photo_url,
+            offers_video=offers_video,
+            is_available=True,
+        )
+        return doctor
 
 
 class MeSerializer(serializers.ModelSerializer):
@@ -124,6 +193,108 @@ class PatientSerializer(serializers.ModelSerializer):
 
     def get_name(self, obj):
         return obj.user.get_full_name() or obj.user.username
+
+
+class DoctorAvailabilitySerializer(serializers.ModelSerializer):
+    """Day 7: one weekly session for a doctor, set by the admin."""
+
+    weekday_name = serializers.SerializerMethodField(read_only=True)
+
+    class Meta:
+        model = DoctorAvailability
+        fields = [
+            "id", "doctor", "weekday", "weekday_name",
+            "start_time", "end_time", "slot_minutes", "is_active",
+        ]
+
+    def get_weekday_name(self, obj):
+        return dict(DoctorAvailability.WEEKDAYS).get(obj.weekday, "")
+
+    def validate(self, attrs):
+        start = attrs.get("start_time", getattr(self.instance, "start_time", None))
+        end = attrs.get("end_time", getattr(self.instance, "end_time", None))
+        if start is not None and end is not None and end <= start:
+            raise serializers.ValidationError(
+                {"end_time": "End time must be after start time."}
+            )
+        return attrs
+
+
+class AdminSlotSerializer(serializers.ModelSerializer):
+    """Day 7: a slot with who holds it, for the admin Slots view."""
+
+    doctor_name = serializers.SerializerMethodField(read_only=True)
+    appointment_status = serializers.SerializerMethodField(read_only=True)
+    patient_name = serializers.SerializerMethodField(read_only=True)
+
+    class Meta:
+        model = TimeSlot
+        fields = [
+            "id", "doctor", "doctor_name", "date", "start_time", "end_time",
+            "is_booked", "appointment_status", "patient_name",
+        ]
+
+    def _appointment(self, obj):
+        return getattr(obj, "appointment", None)
+
+    def get_doctor_name(self, obj):
+        return obj.doctor.user.get_full_name() or obj.doctor.user.username
+
+    def get_appointment_status(self, obj):
+        appointment = self._appointment(obj)
+        return appointment.status if appointment else None
+
+    def get_patient_name(self, obj):
+        appointment = self._appointment(obj)
+        if appointment is None:
+            return None
+        return (
+            appointment.patient.user.get_full_name()
+            or appointment.patient.user.username
+        )
+
+
+class AppointmentRequestSerializer(serializers.ModelSerializer):
+    """Day 7: a patient asks for a time when no free slot exists."""
+
+    doctor_name = serializers.SerializerMethodField(read_only=True)
+    patient_name = serializers.SerializerMethodField(read_only=True)
+    appointment_id = serializers.IntegerField(
+        source="appointment.id", read_only=True
+    )
+    video_meeting_url = serializers.CharField(
+        source="appointment.video_meeting_url", read_only=True
+    )
+
+    class Meta:
+        model = AppointmentRequest
+        fields = [
+            "id", "patient", "doctor", "doctor_name", "patient_name",
+            "requested_date", "requested_time", "consultation_type",
+            "reason", "status", "appointment", "appointment_id",
+            "video_meeting_url", "created_at",
+        ]
+        read_only_fields = ["patient", "status", "appointment"]
+
+    def get_doctor_name(self, obj):
+        return obj.doctor.user.get_full_name() or obj.doctor.user.username
+
+    def get_patient_name(self, obj):
+        return obj.patient.user.get_full_name() or obj.patient.user.username
+
+    def validate_requested_date(self, value):
+        if value < timezone.localdate():
+            raise serializers.ValidationError("Date must be today or in the future.")
+        return value
+
+    def create(self, validated_data):
+        request = self.context["request"]
+        patient = getattr(request.user, "patient_profile", None)
+        if patient is None:
+            raise serializers.ValidationError(
+                "Only patients can request an appointment."
+            )
+        return AppointmentRequest.objects.create(patient=patient, **validated_data)
 
 
 class TimeSlotSerializer(serializers.ModelSerializer):

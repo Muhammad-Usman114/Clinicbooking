@@ -7,11 +7,25 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 from rest_framework_simplejwt.tokens import RefreshToken
 
-from .models import Appointment, Clinic, Doctor, Patient, Review, Speciality, TimeSlot
+from .models import (
+    Appointment,
+    AppointmentRequest,
+    Clinic,
+    Doctor,
+    DoctorAvailability,
+    Patient,
+    Review,
+    Speciality,
+    TimeSlot,
+)
 from .serializers import (
+    AdminDoctorCreateSerializer,
+    AdminSlotSerializer,
     AdminUserSerializer,
+    AppointmentRequestSerializer,
     AppointmentSerializer,
     ClinicSerializer,
+    DoctorAvailabilitySerializer,
     DoctorSerializer,
     MeSerializer,
     RegisterSerializer,
@@ -20,6 +34,7 @@ from .serializers import (
     SpecialitySerializer,
     TimeSlotSerializer,
 )
+from .slot_utils import generate_slots
 
 User = get_user_model()
 
@@ -89,13 +104,13 @@ class ClinicViewSet(viewsets.ModelViewSet):
 
 
 class DoctorViewSet(viewsets.ModelViewSet):
-    """Doctors (Day 2 read, Day 4 staff updates).
+    """Doctors (Day 2 read, Day 4 staff updates, Day 7 admin creates).
 
     List/detail are public and show available doctors only; staff see every
     doctor, including unavailable ones. Staff may update a doctor (fee,
     qualification, experience, clinic, speciality, availability). Creating
-    a doctor needs a user account, so POST is closed here — doctors are
-    created through registration.
+    a doctor is staff-only through POST /api/admin/doctors/ — public
+    registration no longer creates doctors (Day 7).
     Filters: ?speciality=<speciality name> &city=<clinic city, partial match>.
     """
 
@@ -442,3 +457,244 @@ class AdminStatsView(APIView):
                 "users": User.objects.count(),
             }
         )
+
+
+class AdminDoctorCreateView(APIView):
+    """POST /api/admin/doctors/ — staff only, create a doctor (Day 7).
+
+    The admin decides who is a doctor: one call creates the login User
+    and the Doctor profile. Public registration can no longer do this.
+    """
+
+    permission_classes = [permissions.IsAdminUser]
+
+    def post(self, request):
+        serializer = AdminDoctorCreateSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        doctor = serializer.save()
+        return Response(DoctorSerializer(doctor).data, status=status.HTTP_201_CREATED)
+
+
+class AdminAvailabilityView(APIView):
+    """GET/POST /api/admin/availability/?doctor=<id> (Day 7, staff only).
+
+    The admin sets a doctor's weekly hours here. GET lists the rows for
+    one doctor (or all when no doctor is given); POST adds one session.
+    """
+
+    permission_classes = [permissions.IsAdminUser]
+
+    def get(self, request, *args, **kwargs):
+        queryset = DoctorAvailability.objects.select_related("doctor__user")
+        doctor_id = request.query_params.get("doctor")
+        if doctor_id:
+            queryset = queryset.filter(doctor_id=doctor_id)
+        return Response(
+            DoctorAvailabilitySerializer(queryset, many=True).data
+        )
+
+    def post(self, request, *args, **kwargs):
+        serializer = DoctorAvailabilitySerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        row = serializer.save()
+        return Response(
+            DoctorAvailabilitySerializer(row).data, status=status.HTTP_201_CREATED
+        )
+
+    def delete(self, request, pk=None):
+        try:
+            row = DoctorAvailability.objects.get(pk=pk)
+        except DoctorAvailability.DoesNotExist:
+            return Response(
+                {"detail": "Not found."}, status=status.HTTP_404_NOT_FOUND
+            )
+        row.delete()
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
+
+class AdminGenerateSlotsView(APIView):
+    """POST /api/admin/availability/generate/ (Day 7, staff only).
+
+    Body: {"doctor": <id>, "days_ahead": 14}. Creates missing TimeSlots
+    from the doctor's active weekly hours, skipping past times today
+    and slots that already exist. Returns how many were created.
+    """
+
+    permission_classes = [permissions.IsAdminUser]
+
+    def post(self, request):
+        doctor_id = request.data.get("doctor")
+        try:
+            days_ahead = int(request.data.get("days_ahead", 14))
+        except (TypeError, ValueError):
+            return Response(
+                {"detail": "days_ahead must be a number."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        if not doctor_id:
+            return Response(
+                {"detail": "doctor is required."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        try:
+            doctor = Doctor.objects.get(pk=doctor_id)
+        except Doctor.DoesNotExist:
+            return Response(
+                {"detail": "Doctor not found."}, status=status.HTTP_404_NOT_FOUND
+            )
+        days_ahead = max(1, min(days_ahead, 60))
+        created = generate_slots(
+            doctor, timezone.localdate(), days_ahead, skip_past=True
+        )
+        return Response(
+            {"doctor": doctor.id, "days_ahead": days_ahead, "created": created}
+        )
+
+
+class AdminSlotsView(APIView):
+    """GET /api/admin/slots/?doctor=<id>&date=<YYYY-MM-DD> (Day 7, staff only).
+
+    Every slot for a doctor and date, with its state: Available, or
+    Booked/Pending with the patient name. This is where the admin sees
+    which slots filled up and which are still free.
+    """
+
+    permission_classes = [permissions.IsAdminUser]
+
+    def get(self, request):
+        queryset = TimeSlot.objects.select_related(
+            "doctor__user", "appointment__patient__user"
+        ).order_by("date", "start_time")
+        doctor_id = request.query_params.get("doctor")
+        if doctor_id:
+            queryset = queryset.filter(doctor_id=doctor_id)
+        slot_date = request.query_params.get("date")
+        if slot_date:
+            queryset = queryset.filter(date=slot_date)
+        return Response(AdminSlotSerializer(queryset, many=True).data)
+
+
+class AppointmentRequestViewSet(viewsets.ModelViewSet):
+    """Appointment requests (Day 7).
+
+    A patient asks for a time when no free slot exists. Patients see
+    only their own requests; doctors see only requests for themselves.
+    The doctor approves (a slot is created if needed and a booked
+    appointment is made) or declines (nothing is created).
+    """
+
+    serializer_class = AppointmentRequestSerializer
+    permission_classes = [permissions.IsAuthenticated]
+    http_method_names = ["get", "post", "head", "options"]
+
+    def get_queryset(self):
+        queryset = AppointmentRequest.objects.select_related(
+            "patient__user", "doctor__user", "appointment"
+        )
+        user = self.request.user
+        patient = getattr(user, "patient_profile", None)
+        doctor = getattr(user, "doctor_profile", None)
+        if patient is not None:
+            queryset = queryset.filter(patient=patient)
+        elif doctor is not None:
+            queryset = queryset.filter(doctor=doctor)
+        elif not user.is_staff:
+            queryset = queryset.none()
+        req_status = self.request.query_params.get("status")
+        if req_status:
+            queryset = queryset.filter(status=req_status)
+        return queryset
+
+    def _owning_doctor_request(self, request, pk=None):
+        """The request, or an error when the caller is not its doctor."""
+        try:
+            appt_request = AppointmentRequest.objects.get(pk=pk)
+        except AppointmentRequest.DoesNotExist:
+            return None, Response(
+                {"detail": "Not found."}, status=status.HTTP_404_NOT_FOUND
+            )
+        doctor = getattr(request.user, "doctor_profile", None)
+        if doctor is None or appt_request.doctor_id != doctor.id:
+            return None, Response(
+                {"detail": "Only the doctor of this request can do this."},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+        return appt_request, None
+
+    @action(detail=True, methods=["post"])
+    def approve(self, request, pk=None):
+        """POST /api/appointment-requests/<id>/approve/ — doctor approves.
+
+        Uses the requested time slot if it is free, creates it if it
+        does not exist, and fails if that time is already booked. The
+        request becomes approved and links to the new booked appointment.
+        """
+        appt_request, error = self._owning_doctor_request(request, pk)
+        if error is not None:
+            return error
+        if appt_request.status != "pending":
+            return Response(
+                {"detail": f"Only a pending request can be approved (now {appt_request.status})."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        with transaction.atomic():
+            slot = TimeSlot.objects.select_for_update().filter(
+                doctor_id=appt_request.doctor_id,
+                date=appt_request.requested_date,
+                start_time=appt_request.requested_time,
+            ).first()
+            if slot is not None and slot.is_booked:
+                return Response(
+                    {"detail": "That time is already booked."},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            if slot is None:
+                from datetime import datetime, time, timedelta
+
+                start_dt = datetime.combine(
+                    appt_request.requested_date, appt_request.requested_time
+                )
+                slot = TimeSlot.objects.create(
+                    doctor_id=appt_request.doctor_id,
+                    date=appt_request.requested_date,
+                    start_time=appt_request.requested_time,
+                    end_time=(start_dt + timedelta(minutes=60)).time(),
+                    is_booked=False,
+                )
+            appointment = Appointment.objects.create(
+                patient=appt_request.patient,
+                doctor=appt_request.doctor,
+                slot=slot,
+                status="booked",
+                consultation_type=appt_request.consultation_type,
+                reason=appt_request.reason,
+            )
+            if appointment.consultation_type == "video":
+                appointment.video_meeting_url = (
+                    f"https://meet.jit.si/clinicbook-{appointment.id}"
+                )
+                appointment.save(update_fields=["video_meeting_url"])
+            slot.is_booked = True
+            slot.save(update_fields=["is_booked"])
+            appt_request.status = "approved"
+            appt_request.appointment = appointment
+            appt_request.save(update_fields=["status", "appointment"])
+        return Response(self.get_serializer(appt_request).data)
+
+    @action(detail=True, methods=["post"])
+    def decline(self, request, pk=None):
+        """POST /api/appointment-requests/<id>/decline/ — doctor declines.
+
+        No slot and no appointment is created.
+        """
+        appt_request, error = self._owning_doctor_request(request, pk)
+        if error is not None:
+            return error
+        if appt_request.status != "pending":
+            return Response(
+                {"detail": f"Only a pending request can be declined (now {appt_request.status})."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        appt_request.status = "declined"
+        appt_request.save(update_fields=["status"])
+        return Response(self.get_serializer(appt_request).data)

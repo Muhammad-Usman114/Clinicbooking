@@ -175,12 +175,12 @@ export type RegisterInput = {
   password: string;
   first_name: string;
   last_name: string;
-  role: "patient" | "doctor";
-  speciality?: number;
+  role: "patient";
   phone?: string;
 };
 
-/** POST /auth/register/ — create the account, store the returned tokens. */
+/** POST /auth/register/ — create the account, store the returned tokens.
+ * Day 7: patients only. Doctors are added by the admin. */
 export async function registerUser(input: RegisterInput): Promise<ApiUser> {
   const data = await authJson<ApiUser & { access: string; refresh: string }>(
     "/auth/register/",
@@ -487,4 +487,167 @@ export async function setUserActive(
     method: "POST",
     body: JSON.stringify({ is_active: isActive }),
   });
+}
+
+/* ---- Day 7: admin doctor creation, availability, slots, requests ---- */
+
+export type AdminDoctorInput = {
+  username: string;
+  first_name: string;
+  last_name: string;
+  email?: string;
+  password: string;
+  speciality: number;
+  clinic?: number | null;
+  fee?: string;
+  qualification?: string;
+  experience_years?: number;
+  bio?: string;
+  photo_url?: string;
+  offers_video?: boolean;
+};
+
+/** POST /api/admin/doctors/ — staff only. Creates the login user and
+ * the doctor profile in one call. */
+export async function createDoctorAsAdmin(
+  input: AdminDoctorInput
+): Promise<ApiDoctor> {
+  return authJson<ApiDoctor>("/admin/doctors/", {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+}
+
+export const WEEKDAY_NAMES = [
+  "Monday",
+  "Tuesday",
+  "Wednesday",
+  "Thursday",
+  "Friday",
+  "Saturday",
+  "Sunday",
+];
+
+export type ApiAvailability = {
+  id: number;
+  doctor: number;
+  weekday: number;
+  weekday_name: string;
+  start_time: string;
+  end_time: string;
+  slot_minutes: number;
+  is_active: boolean;
+};
+
+export async function fetchAvailability(doctorId?: number): Promise<ApiAvailability[]> {
+  const suffix = doctorId ? `?doctor=${doctorId}` : "";
+  return authJson<ApiAvailability[]>(`/admin/availability/${suffix}`);
+}
+
+export async function createAvailability(input: {
+  doctor: number;
+  weekday: number;
+  start_time: string;
+  end_time: string;
+  slot_minutes?: number;
+}): Promise<ApiAvailability> {
+  return authJson<ApiAvailability>("/admin/availability/", {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+}
+
+export async function deleteAvailability(id: number): Promise<void> {
+  const res = await authFetch(`/admin/availability/${id}/`, { method: "DELETE" });
+  if (!res.ok) throw new Error(`Could not delete availability (${res.status}).`);
+}
+
+export async function generateSlots(
+  doctorId: number,
+  daysAhead = 14
+): Promise<{ doctor: number; days_ahead: number; created: number }> {
+  return authJson<{ doctor: number; days_ahead: number; created: number }>(
+    "/admin/availability/generate/",
+    {
+      method: "POST",
+      body: JSON.stringify({ doctor: doctorId, days_ahead: daysAhead }),
+    }
+  );
+}
+
+export type ApiAdminSlot = {
+  id: number;
+  doctor: number;
+  doctor_name: string;
+  date: string;
+  start_time: string;
+  end_time: string;
+  is_booked: boolean;
+  appointment_status: string | null;
+  patient_name: string | null;
+};
+
+/** GET /api/admin/slots/?doctor=&date= — staff only. Every slot with
+ * its state and, when booked, who holds it. */
+export async function fetchAdminSlots(params?: {
+  doctor?: number;
+  date?: string;
+}): Promise<ApiAdminSlot[]> {
+  const query = new URLSearchParams();
+  if (params?.doctor) query.set("doctor", String(params.doctor));
+  if (params?.date) query.set("date", params.date);
+  const suffix = query.toString() ? `?${query.toString()}` : "";
+  return authJson<ApiAdminSlot[]>(`/admin/slots/${suffix}`);
+}
+
+export type ApiAppointmentRequest = {
+  id: number;
+  patient: number;
+  doctor: number;
+  doctor_name: string;
+  patient_name: string;
+  requested_date: string;
+  requested_time: string;
+  consultation_type: "in_person" | "video";
+  reason: string;
+  status: "pending" | "approved" | "declined";
+  appointment: number | null;
+  appointment_id: number | null;
+  video_meeting_url: string;
+  created_at: string;
+};
+
+export async function createAppointmentRequest(input: {
+  doctor: number;
+  requested_date: string;
+  requested_time: string;
+  consultation_type?: "in_person" | "video";
+  reason?: string;
+}): Promise<ApiAppointmentRequest> {
+  return authJson<ApiAppointmentRequest>("/appointment-requests/", {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+}
+
+export async function fetchAppointmentRequests(): Promise<ApiAppointmentRequest[]> {
+  return authJson<ApiAppointmentRequest[]>("/appointment-requests/");
+}
+
+export async function approveAppointmentRequest(
+  id: number
+): Promise<ApiAppointmentRequest> {
+  return authJson<ApiAppointmentRequest>(
+    `/appointment-requests/${id}/approve/`,
+    { method: "POST" }
+  );
+}
+
+export async function declineAppointmentRequest(
+  id: number
+): Promise<ApiAppointmentRequest> {
+  return authJson<ApiAppointmentRequest>(
+    `/appointment-requests/${id}/decline/`,
+    { method: "POST" }
+  );
 }
