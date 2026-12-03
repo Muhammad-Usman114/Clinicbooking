@@ -31,6 +31,7 @@ function BookingForm() {
   const [error, setError] = useState("");
   const [slotId, setSlotId] = useState<number | null>(null);
   const [reason, setReason] = useState("");
+  const [consultationType, setConsultationType] = useState<"in_person" | "video">("in_person");
   const [booking, setBooking] = useState(false);
   const [booked, setBooked] = useState(false);
   const [loggedIn] = useState(() => isLoggedIn());
@@ -75,7 +76,7 @@ function BookingForm() {
     setBooking(true);
     setError("");
     try {
-      await createAppointment(selectedSlot.id, reason.trim());
+      await createAppointment(selectedSlot.id, reason.trim(), consultationType);
       setBooked(true);
       setSlots((prev) =>
         prev.map((s) => (s.id === selectedSlot.id ? { ...s, is_booked: true } : s))
@@ -152,6 +153,36 @@ function BookingForm() {
             <div className="rowline"><span>Time</span><b>{formatTime12h(selectedSlot.start_time)} – {formatTime12h(selectedSlot.end_time)}</b></div>
             <div className="rowline"><span>Fee (pay at clinic)</span><b>Rs {selectedDoctor ? Number(selectedDoctor.fee) : ""}</b></div>
           </div>
+          <label>How do you want to consult?</label>
+          <div className="consult-choice" role="radiogroup" aria-label="Consultation type">
+            <label className="filter-option">
+              <input
+                type="radio"
+                name="consultation"
+                checked={consultationType === "in_person"}
+                onChange={() => setConsultationType("in_person")}
+              />
+              In-person at clinic
+            </label>
+            {selectedDoctor?.offers_video === false ? (
+              <p className="meta">This doctor does not offer video consultation.</p>
+            ) : (
+              <label className="filter-option">
+                <input
+                  type="radio"
+                  name="consultation"
+                  checked={consultationType === "video"}
+                  onChange={() => setConsultationType("video")}
+                />
+                Video call
+              </label>
+            )}
+          </div>
+          <p className="meta">
+            {consultationType === "video"
+              ? "Video call opens in a new tab when the doctor approves. No app needed."
+              : "Visit the clinic at your slot time. Pay the fee at the clinic."}
+          </p>
           <label htmlFor="reason">Reason for visit (optional)</label>
           <input
             id="reason"
@@ -169,7 +200,8 @@ function BookingForm() {
       ) : null}
       {booked && selectedSlot ? (
         <p style={{ color: "var(--green)", fontWeight: 700 }}>
-          Appointment booked with {selectedDoctor?.name} for {formatTime12h(selectedSlot.start_time)} on {selectedSlot.date}.{" "}
+          Request sent to {selectedDoctor?.name} for {formatTime12h(selectedSlot.start_time)} on {selectedSlot.date}.
+          Doctor approval ka wait hai — once approved you will see Approved on your patient dashboard.{" "}
           <Link href="/patient">View it on your patient dashboard</Link>.
         </p>
       ) : null}

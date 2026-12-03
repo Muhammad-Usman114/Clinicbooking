@@ -2,7 +2,8 @@ import { notFound } from "next/navigation";
 import { fetchDoctor, fetchDoctors, fetchReviews, toCardDoctor } from "@/lib/api";
 import ReviewForm from "@/components/ReviewForm";
 import ProfileBookingBox from "@/components/ProfileBookingBox";
-import DoctorCard, { initials, stars } from "@/components/DoctorCard";
+import DoctorCard, { stars } from "@/components/DoctorCard";
+import DoctorPhoto from "@/components/DoctorPhoto";
 
 export const dynamic = "force-dynamic";
 
@@ -18,7 +19,7 @@ export default async function DoctorProfilePage({ params }: { params: { id: stri
       <div className="profile-layout">
         <div>
           <div className="profile-head">
-            <span className="avatar avatar-lg" aria-hidden="true">{initials(doctor.name)}</span>
+            <DoctorPhoto name={doctor.name} photoUrl={doctor.photo_url} large />
             <div>
               <h1>Dr. {doctor.name}</h1>
               <p className="speciality" style={{ color: "var(--teal)", fontWeight: 700 }}>{doctor.speciality_name}</p>
@@ -40,7 +41,8 @@ export default async function DoctorProfilePage({ params }: { params: { id: stri
               <strong>Clinic:</strong> {doctor.clinic_name ?? "—"}{doctor.clinic_city ? `, ${doctor.clinic_city}` : ""}
             </p>
             <p style={{ marginTop: 8 }}>
-              {doctor.is_available ? <span className="badge">Available for booking</span> : <span className="badge">Not available right now</span>}
+              {doctor.is_available ? <span className="badge">Available for booking</span> : <span className="badge">Not available right now</span>}{" "}
+              {doctor.offers_video ? <span className="badge">Video consultation available</span> : null}
             </p>
           </div>
 

@@ -1,5 +1,6 @@
 import Link from "next/link";
 import type { Doctor } from "@/data/doctors";
+import DoctorPhoto from "@/components/DoctorPhoto";
 import { formatDayLabel, formatTime12h, type NextSlot } from "@/lib/api";
 
 export function initials(name: string): string {
@@ -22,7 +23,7 @@ export default function DoctorCard({
   return (
     <article className="card doc-card">
       <div className="doc-top">
-        <span className="avatar" aria-hidden="true">{initials(doctor.name)}</span>
+        <DoctorPhoto name={doctor.name} photoUrl={doctor.photo_url} />
         <div className="doc-main">
           <h3>Dr. {doctor.name}</h3>
           <div className="speciality">{doctor.speciality}</div>
@@ -31,6 +32,9 @@ export default function DoctorCard({
             {doctor.rating} / 5 · {doctor.experienceYears} years experience
           </p>
           <p className="meta">{doctor.clinic}, {doctor.city}</p>
+          {doctor.offers_video ? (
+            <p className="meta"><span className="badge">Video consultation available</span></p>
+          ) : null}
         </div>
         <div className="doc-fee">
           <b>Rs {doctor.fee}</b>

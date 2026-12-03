@@ -50,8 +50,11 @@ class DoctorApiTests(TestCase):
         self.assertEqual(len(response.json()), 6)
         first = response.json()[0]
         for field in ("name", "speciality_name", "clinic_name", "clinic_city",
-                      "experience_years", "fee", "rating"):
+                      "experience_years", "fee", "rating",
+                      "photo_url", "offers_video"):
             self.assertIn(field, first)
+        self.assertTrue(first["photo_url"].startswith("https://randomuser.me/"))
+        self.assertTrue(first["offers_video"])
 
     def test_doctors_list_filters_by_speciality_and_city(self):
         response = self.client.get("/api/doctors/?speciality=Cardiology")
@@ -156,7 +159,7 @@ class AuthAndBookingTests(TestCase):
         )
         self.assertEqual(response.status_code, 401)
 
-    def test_booking_creates_appointment_and_books_slot(self):
+    def test_booking_creates_pending_appointment_and_holds_slot(self):
         self.register_patient()
         self.auth_client("patient1")
         response = self.client.post(
@@ -166,12 +169,27 @@ class AuthAndBookingTests(TestCase):
         )
         self.assertEqual(response.status_code, 201, response.content)
         data = response.json()
-        self.assertEqual(data["status"], "booked")
+        # Day 6: a new booking waits for the doctor, it is not booked yet.
+        self.assertEqual(data["status"], "pending")
+        self.assertEqual(data["consultation_type"], "in_person")
+        self.assertEqual(data["video_meeting_url"], "")
         self.assertEqual(data["doctor"], self.doctor.id)
         self.assertEqual(data["doctor_name"], "Ayesha Khan")
         self.assertEqual(data["slot_date"], self.slot.date.isoformat())
         self.slot.refresh_from_db()
         self.assertTrue(self.slot.is_booked)
+
+    def test_booking_with_video_type_is_pending(self):
+        self.register_patient()
+        self.auth_client("patient1")
+        response = self.client.post(
+            "/api/appointments/",
+            {"slot": self.slot.id, "consultation_type": "video"},
+            content_type="application/json",
+        )
+        self.assertEqual(response.status_code, 201, response.content)
+        self.assertEqual(response.json()["status"], "pending")
+        self.assertEqual(response.json()["consultation_type"], "video")
 
     def test_double_booking_same_slot_is_rejected(self):
         self.register_patient()
@@ -273,20 +291,30 @@ class AuthAndBookingTests(TestCase):
         )
         self.assertEqual(response.status_code, 400)
 
-    def test_doctor_today_lists_todays_appointments(self):
+    def test_doctor_today_lists_todays_approved_appointments(self):
         self.register_patient()
         self.auth_client("patient1")
-        self.client.post(
+        created = self.client.post(
             "/api/appointments/",
             {"slot": self.slot.id},
             content_type="application/json",
-        )
-        # The seeded doctor user has no password; give it one and log in.
+        ).json()
+        # A pending booking is not on today's work list yet.
         doctor_user = self.doctor.user
         doctor_user.set_password("docpass123")
         doctor_user.save()
         self.client.defaults.pop("HTTP_AUTHORIZATION", None)
         self.auth_client(doctor_user.username, "docpass123")
+        response = self.client.get("/api/appointments/today/")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json(), [])
+        # After the doctor approves it, it appears.
+        approved = self.client.post(
+            f"/api/appointments/{created['id']}/approve/",
+            content_type="application/json",
+        )
+        self.assertEqual(approved.status_code, 200, approved.content)
+        self.assertEqual(approved.json()["status"], "booked")
         response = self.client.get("/api/appointments/today/")
         self.assertEqual(response.status_code, 200)
         self.assertEqual(len(response.json()), 1)
@@ -297,6 +325,160 @@ class AuthAndBookingTests(TestCase):
         self.auth_client("patient1")
         response = self.client.get("/api/appointments/today/")
         self.assertEqual(response.status_code, 403)
+
+
+class ApproveDeclineVideoTests(TestCase):
+    """Day 6: doctor approve / decline, video link on approve, photos."""
+
+    def setUp(self):
+        call_command("seed_demo_data")
+        self.doctor = Doctor.objects.first()
+        self.other_doctor = Doctor.objects.exclude(id=self.doctor.id).first()
+        self.slot = TimeSlot.objects.filter(
+            doctor=self.doctor, is_booked=False
+        ).first()
+
+    def register_patient(self, username="patient1"):
+        response = self.client.post(
+            "/api/auth/register/",
+            {
+                "username": username,
+                "email": f"{username}@example.com",
+                "password": "strongpass123",
+                "first_name": "Test",
+                "last_name": "Patient",
+                "role": "patient",
+                "phone": "03001234567",
+            },
+            content_type="application/json",
+        )
+        self.assertEqual(response.status_code, 201, response.content)
+        return response.json()
+
+    def auth_client(self, username, password="strongpass123"):
+        response = self.client.post(
+            "/api/auth/token/",
+            {"username": username, "password": password},
+            content_type="application/json",
+        )
+        self.assertEqual(response.status_code, 200, response.content)
+        token = response.json()["access"]
+        self.client.defaults["HTTP_AUTHORIZATION"] = f"Bearer {token}"
+
+    def login_doctor(self, doctor):
+        user = doctor.user
+        user.set_password("docpass123")
+        user.save()
+        self.client.defaults.pop("HTTP_AUTHORIZATION", None)
+        self.auth_client(user.username, "docpass123")
+
+    def book_pending(self, **extra):
+        self.register_patient()
+        self.auth_client("patient1")
+        payload = {"slot": self.slot.id}
+        payload.update(extra)
+        created = self.client.post(
+            "/api/appointments/", payload, content_type="application/json"
+        )
+        self.assertEqual(created.status_code, 201, created.content)
+        return created.json()
+
+    def test_approve_by_owning_doctor_books_it(self):
+        appt = self.book_pending()
+        self.assertEqual(appt["status"], "pending")
+        self.login_doctor(self.doctor)
+        response = self.client.post(
+            f"/api/appointments/{appt['id']}/approve/",
+            content_type="application/json",
+        )
+        self.assertEqual(response.status_code, 200, response.content)
+        self.assertEqual(response.json()["status"], "booked")
+        self.assertEqual(response.json()["video_meeting_url"], "")
+        self.slot.refresh_from_db()
+        self.assertTrue(self.slot.is_booked)
+
+    def test_approve_video_booking_creates_jitsi_link(self):
+        appt = self.book_pending(consultation_type="video")
+        self.login_doctor(self.doctor)
+        response = self.client.post(
+            f"/api/appointments/{appt['id']}/approve/",
+            content_type="application/json",
+        )
+        self.assertEqual(response.status_code, 200, response.content)
+        self.assertEqual(response.json()["status"], "booked")
+        self.assertEqual(
+            response.json()["video_meeting_url"],
+            f"https://meet.jit.si/clinicbook-{appt['id']}",
+        )
+
+    def test_approve_forbidden_for_patient_and_other_doctor(self):
+        appt = self.book_pending()
+        # Patient cannot approve their own booking.
+        response = self.client.post(
+            f"/api/appointments/{appt['id']}/approve/",
+            content_type="application/json",
+        )
+        self.assertEqual(response.status_code, 403)
+        # Another doctor cannot approve it either.
+        self.login_doctor(self.other_doctor)
+        response = self.client.post(
+            f"/api/appointments/{appt['id']}/approve/",
+            content_type="application/json",
+        )
+        self.assertEqual(response.status_code, 403)
+
+    def test_approve_twice_is_rejected(self):
+        appt = self.book_pending()
+        self.login_doctor(self.doctor)
+        self.client.post(
+            f"/api/appointments/{appt['id']}/approve/",
+            content_type="application/json",
+        )
+        response = self.client.post(
+            f"/api/appointments/{appt['id']}/approve/",
+            content_type="application/json",
+        )
+        self.assertEqual(response.status_code, 400)
+
+    def test_decline_frees_slot_and_second_decline_fails(self):
+        appt = self.book_pending()
+        self.login_doctor(self.doctor)
+        response = self.client.post(
+            f"/api/appointments/{appt['id']}/decline/",
+            content_type="application/json",
+        )
+        self.assertEqual(response.status_code, 200, response.content)
+        self.assertEqual(response.json()["status"], "declined")
+        self.slot.refresh_from_db()
+        self.assertFalse(self.slot.is_booked)
+        response = self.client.post(
+            f"/api/appointments/{appt['id']}/decline/",
+            content_type="application/json",
+        )
+        self.assertEqual(response.status_code, 400)
+
+    def test_pending_endpoint_lists_pending_for_doctor_only(self):
+        appt = self.book_pending()
+        self.login_doctor(self.doctor)
+        response = self.client.get("/api/appointments/pending/")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual([a["id"] for a in response.json()], [appt["id"]])
+        self.assertEqual(response.json()[0]["patient_name"], "Test Patient")
+        # The other doctor sees none.
+        self.login_doctor(self.other_doctor)
+        response = self.client.get("/api/appointments/pending/")
+        self.assertEqual(response.json(), [])
+
+    def test_pending_booking_can_be_cancelled_by_patient(self):
+        appt = self.book_pending()
+        response = self.client.post(
+            f"/api/appointments/{appt['id']}/cancel/",
+            content_type="application/json",
+        )
+        self.assertEqual(response.status_code, 200, response.content)
+        self.assertEqual(response.json()["status"], "cancelled")
+        self.slot.refresh_from_db()
+        self.assertFalse(self.slot.is_booked)
 
 
 class ReviewApiTests(TestCase):

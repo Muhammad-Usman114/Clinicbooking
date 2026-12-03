@@ -15,6 +15,8 @@ export type ApiDoctor = {
   experience_years: number;
   fee: string;
   bio: string;
+  photo_url: string;
+  offers_video: boolean;
   is_available: boolean;
   rating: number;
 };
@@ -45,6 +47,8 @@ export function toCardDoctor(d: ApiDoctor): Doctor {
     experienceYears: d.experience_years,
     fee: Number(d.fee),
     rating: d.rating,
+    photo_url: d.photo_url || "",
+    offers_video: d.offers_video,
   };
 }
 
@@ -65,12 +69,15 @@ export type ApiAppointment = {
   patient: number;
   doctor: number;
   doctor_name: string;
+  doctor_photo_url: string;
   patient_name: string;
   slot: number;
   slot_date: string;
   slot_start_time: string;
   slot_end_time: string;
-  status: "booked" | "completed" | "cancelled" | "no_show";
+  status: "pending" | "booked" | "completed" | "cancelled" | "declined" | "no_show";
+  consultation_type: "in_person" | "video";
+  video_meeting_url: string;
   reason: string;
   created_at: string;
 };
@@ -193,12 +200,21 @@ export async function fetchMyAppointments(): Promise<ApiAppointment[]> {
 
 export async function createAppointment(
   slotId: number,
-  reason = ""
+  reason = "",
+  consultationType: "in_person" | "video" = "in_person"
 ): Promise<ApiAppointment> {
   return authJson<ApiAppointment>("/appointments/", {
     method: "POST",
-    body: JSON.stringify({ slot: slotId, reason }),
+    body: JSON.stringify({ slot: slotId, reason, consultation_type: consultationType }),
   });
+}
+
+export async function approveAppointment(id: number): Promise<ApiAppointment> {
+  return authJson<ApiAppointment>(`/appointments/${id}/approve/`, { method: "POST" });
+}
+
+export async function declineAppointment(id: number): Promise<ApiAppointment> {
+  return authJson<ApiAppointment>(`/appointments/${id}/decline/`, { method: "POST" });
 }
 
 export async function cancelAppointment(id: number): Promise<ApiAppointment> {
@@ -217,6 +233,10 @@ export async function rescheduleAppointment(
 
 export async function fetchDoctorToday(): Promise<ApiAppointment[]> {
   return authJson<ApiAppointment[]>("/appointments/today/");
+}
+
+export async function fetchDoctorPending(): Promise<ApiAppointment[]> {
+  return authJson<ApiAppointment[]>("/appointments/pending/");
 }
 
 async function getJson<T>(path: string): Promise<T> {

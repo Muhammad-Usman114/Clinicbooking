@@ -41,6 +41,8 @@ class Doctor(models.Model):
     experience_years = models.PositiveIntegerField(default=0)
     fee = models.DecimalField(max_digits=8, decimal_places=2, default=0)
     bio = models.TextField(blank=True)
+    photo_url = models.URLField(blank=True, help_text="Demo portrait photo URL.")
+    offers_video = models.BooleanField(default=True)
     is_available = models.BooleanField(default=True)
     created_at = models.DateTimeField(auto_now_add=True)
 
@@ -82,16 +84,27 @@ class Appointment(models.Model):
     """Table 6: one booked appointment between a patient and a doctor."""
 
     STATUS_CHOICES = [
+        ("pending", "Pending approval"),
         ("booked", "Booked"),
         ("completed", "Completed"),
         ("cancelled", "Cancelled"),
+        ("declined", "Declined"),
         ("no_show", "No show"),
+    ]
+
+    CONSULTATION_CHOICES = [
+        ("in_person", "In person"),
+        ("video", "Video call"),
     ]
 
     patient = models.ForeignKey(Patient, on_delete=models.CASCADE, related_name="appointments")
     doctor = models.ForeignKey(Doctor, on_delete=models.CASCADE, related_name="appointments")
     slot = models.OneToOneField(TimeSlot, on_delete=models.PROTECT, related_name="appointment")
-    status = models.CharField(max_length=20, choices=STATUS_CHOICES, default="booked")
+    status = models.CharField(max_length=20, choices=STATUS_CHOICES, default="pending")
+    consultation_type = models.CharField(
+        max_length=20, choices=CONSULTATION_CHOICES, default="in_person"
+    )
+    video_meeting_url = models.URLField(blank=True)
     reason = models.CharField(max_length=255, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
 

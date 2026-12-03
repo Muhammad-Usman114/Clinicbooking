@@ -100,6 +100,7 @@ class DoctorSerializer(serializers.ModelSerializer):
         fields = [
             "id", "name", "speciality", "speciality_name", "clinic", "clinic_name",
             "clinic_city", "qualification", "experience_years", "fee", "bio",
+            "photo_url", "offers_video",
             "is_available", "rating",
         ]
 
@@ -134,13 +135,16 @@ class TimeSlotSerializer(serializers.ModelSerializer):
 class AppointmentSerializer(serializers.ModelSerializer):
     """Booking is created by the logged-in patient choosing a TimeSlot (Day 3).
 
+    Day 6: a new booking is pending, not booked. The doctor approves it
+    (status becomes booked) or declines it (status declined, slot freed).
     The doctor is taken from the slot, the patient from the request user.
-    Creating an appointment marks the slot booked; a booked slot cannot be
-    booked twice (checked under a row lock).
+    Creating an appointment holds the slot (marked booked); a booked slot
+    cannot be booked twice (checked under a row lock).
     """
 
     doctor_name = serializers.SerializerMethodField(read_only=True)
     patient_name = serializers.SerializerMethodField(read_only=True)
+    doctor_photo_url = serializers.SerializerMethodField(read_only=True)
     slot_date = serializers.DateField(source="slot.date", read_only=True)
     slot_start_time = serializers.TimeField(source="slot.start_time", read_only=True)
     slot_end_time = serializers.TimeField(source="slot.end_time", read_only=True)
@@ -148,14 +152,19 @@ class AppointmentSerializer(serializers.ModelSerializer):
     class Meta:
         model = Appointment
         fields = [
-            "id", "patient", "doctor", "doctor_name", "patient_name", "slot",
+            "id", "patient", "doctor", "doctor_name", "doctor_photo_url",
+            "patient_name", "slot",
             "slot_date", "slot_start_time", "slot_end_time",
-            "status", "reason", "created_at",
+            "status", "consultation_type", "video_meeting_url",
+            "reason", "created_at",
         ]
-        read_only_fields = ["patient", "doctor", "status"]
+        read_only_fields = ["patient", "doctor", "status", "video_meeting_url"]
 
     def get_doctor_name(self, obj):
         return obj.doctor.user.get_full_name() or obj.doctor.user.username
+
+    def get_doctor_photo_url(self, obj):
+        return obj.doctor.photo_url or ""
 
     def get_patient_name(self, obj):
         return obj.patient.user.get_full_name() or obj.patient.user.username
@@ -184,6 +193,8 @@ class AppointmentSerializer(serializers.ModelSerializer):
                 doctor=locked_slot.doctor,
                 slot=locked_slot,
                 reason=validated_data.get("reason", ""),
+                consultation_type=validated_data.get("consultation_type", "in_person"),
+                status="pending",
             )
             locked_slot.is_booked = True
             locked_slot.save(update_fields=["is_booked"])

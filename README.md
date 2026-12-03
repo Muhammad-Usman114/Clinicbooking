@@ -84,6 +84,46 @@ is unchanged.
 Day 6 will add: advanced search filters and availability management
 (moved from Day 5).
 
+## Day 6 status
+
+Day 6 adds doctor photos, video consultation, and doctor approve / decline.
+
+- Doctor photos: Doctor has a `photo_url` and `offers_video` flag
+  (`backend/appointments/migrations/0002_*`). Seed data sets a demo
+  portrait per doctor from randomuser.me, matching gender — these are
+  demo photos only, not the real doctors. Doctor cards, the doctor
+  profile and dashboards show the round photo, with the initials avatar
+  as fallback if the photo fails to load. A "Video consultation
+  available" badge shows when the doctor offers video.
+- Video consultation: an appointment has a `consultation_type`
+  (in-person or video). The booking page asks how the patient wants to
+  consult. When a video appointment is approved, a free Jitsi link is
+  created (`https://meet.jit.si/clinicbook-<appointment id>`) — no
+  video SDK, no WebRTC built in. Patient and doctor dashboards show a
+  Join Video button for approved video appointments; it opens in a new
+  tab, no app needed.
+- Approve / decline: a new booking is now `pending`, not booked. The
+  slot stays held while it waits, so it cannot be double booked. The
+  doctor dashboard has a Pending requests section at the top with
+  Approve and Decline buttons (`POST /api/appointments/<id>/approve/`
+  and `/decline/`, owning doctor only, pending only). Approve sets the
+  status to booked and creates the video link for video appointments.
+  Decline sets the status to declined and frees the slot. Cancel and
+  reschedule now work for pending and booked appointments.
+- Patient status: the patient dashboard shows the status in plain
+  words with a coloured badge — Pending approval ("Doctor approval ka
+  wait hai"), Approved ("Approved ho gai hai"), Declined ("Doctor ne
+  decline kar di, dobara book karo"), plus Cancelled and Completed.
+  The patient can tell at a glance whether the doctor approved it.
+
+After pulling Day 6, run `python manage.py migrate` and
+`python manage.py seed_demo_data` again in the backend, so the new
+columns and the demo photos are there. Then run the backend and the
+frontend as before.
+
+Day 7 will add: advanced search filters and availability management,
+plus final polish and README.
+
 ## Backend setup
 
 ```bash

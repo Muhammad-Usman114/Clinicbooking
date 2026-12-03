@@ -102,14 +102,14 @@ export default async function HomePage() {
           </div>
           <div className="step-card">
             <span className="step-num">3</span>
-            <h3>Confirm and visit</h3>
-            <p>Confirm your booking, pay the fee at the clinic, and see it in your patient dashboard.</p>
+            <h3>Doctor approves, then visit</h3>
+            <p>Send your request, the doctor approves it, and you see Approved on your patient dashboard. For video, join from the dashboard.</p>
           </div>
         </div>
 
         <div className="trust-strip" aria-label="Why patients trust ClinicBook">
           <span><b>✓</b> Verified doctors</span>
-          <span><b>✓</b> Instant confirmation</span>
+          <span><b>✓</b> Doctor approval in a tap</span>
           <span><b>✓</b> Pay at clinic</span>
           <span><b>✓</b> No double booking</span>
         </div>

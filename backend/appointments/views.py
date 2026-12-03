@@ -199,7 +199,7 @@ class AppointmentViewSet(viewsets.ModelViewSet):
     def today(self, request):
         """GET /api/appointments/today/ — today's booked appointments for the doctor.
 
-        Only booked appointments are listed: this is the doctor's work list
+        Only booked (approved) appointments are listed: this is the doctor's work list
         for today, not the history of completed or cancelled visits.
         """
         doctor = getattr(request.user, "doctor_profile", None)
@@ -212,6 +212,88 @@ class AppointmentViewSet(viewsets.ModelViewSet):
             doctor=doctor, slot__date=timezone.localdate(), status="booked"
         )
         return Response(self.get_serializer(appointments, many=True).data)
+
+    @action(detail=False, methods=["get"])
+    def pending(self, request):
+        """GET /api/appointments/pending/ — pending approval requests for the doctor.
+
+        Day 6: new bookings wait here until the doctor approves or declines.
+        """
+        doctor = getattr(request.user, "doctor_profile", None)
+        if doctor is None:
+            return Response(
+                {"detail": "Only doctors can view pending requests."},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+        appointments = self.get_queryset().filter(doctor=doctor, status="pending")
+        return Response(self.get_serializer(appointments, many=True).data)
+
+    def _owning_doctor_appointment(self, request, pk=None):
+        """The appointment, or an error response when the caller is not its doctor.
+
+        Fetched directly, not through get_queryset: that queryset only
+        contains the caller's own appointments, so a wrong doctor would get
+        a 404 instead of the correct 403.
+        """
+        try:
+            appointment = Appointment.objects.get(pk=pk)
+        except Appointment.DoesNotExist:
+            return None, Response(
+                {"detail": "Not found."}, status=status.HTTP_404_NOT_FOUND
+            )
+        doctor = getattr(request.user, "doctor_profile", None)
+        if doctor is None or appointment.doctor_id != doctor.id:
+            return None, Response(
+                {"detail": "Only the doctor of this appointment can do this."},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+        return appointment, None
+
+    @action(detail=True, methods=["post"])
+    def approve(self, request, pk=None):
+        """POST /api/appointments/<id>/approve/ — doctor approves a pending request.
+
+        Day 6: status becomes booked (Approved for the patient). For a video
+        appointment a free Jitsi meeting link is created.
+        """
+        appointment, error = self._owning_doctor_appointment(request, pk)
+        if error is not None:
+            return error
+        if appointment.status != "pending":
+            return Response(
+                {"detail": f"Only a pending appointment can be approved (now {appointment.status})."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        appointment.status = "booked"
+        if appointment.consultation_type == "video":
+            appointment.video_meeting_url = (
+                f"https://meet.jit.si/clinicbook-{appointment.id}"
+            )
+        appointment.save(update_fields=["status", "video_meeting_url"])
+        return Response(self.get_serializer(appointment).data)
+
+    @action(detail=True, methods=["post"])
+    def decline(self, request, pk=None):
+        """POST /api/appointments/<id>/decline/ — doctor declines a pending request.
+
+        Day 6: status becomes declined and the held time slot is freed so
+        another patient can book it.
+        """
+        appointment, error = self._owning_doctor_appointment(request, pk)
+        if error is not None:
+            return error
+        if appointment.status != "pending":
+            return Response(
+                {"detail": f"Only a pending appointment can be declined (now {appointment.status})."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        with transaction.atomic():
+            slot = TimeSlot.objects.select_for_update().get(pk=appointment.slot_id)
+            appointment.status = "declined"
+            appointment.save(update_fields=["status"])
+            slot.is_booked = False
+            slot.save(update_fields=["is_booked"])
+        return Response(self.get_serializer(appointment).data)
 
     @action(detail=True, methods=["post"])
     def cancel(self, request, pk=None):
@@ -226,9 +308,9 @@ class AppointmentViewSet(viewsets.ModelViewSet):
                 {"detail": "Only the patient who booked can cancel this appointment."},
                 status=status.HTTP_403_FORBIDDEN,
             )
-        if appointment.status != "booked":
+        if appointment.status not in ("pending", "booked"):
             return Response(
-                {"detail": f"Only a booked appointment can be cancelled (now {appointment.status})."},
+                {"detail": f"Only a pending or booked appointment can be cancelled (now {appointment.status})."},
                 status=status.HTTP_400_BAD_REQUEST,
             )
         with transaction.atomic():
@@ -253,9 +335,9 @@ class AppointmentViewSet(viewsets.ModelViewSet):
                 {"detail": "Only the patient who booked can reschedule this appointment."},
                 status=status.HTTP_403_FORBIDDEN,
             )
-        if appointment.status != "booked":
+        if appointment.status not in ("pending", "booked"):
             return Response(
-                {"detail": f"Only a booked appointment can be rescheduled (now {appointment.status})."},
+                {"detail": f"Only a pending or booked appointment can be rescheduled (now {appointment.status})."},
                 status=status.HTTP_400_BAD_REQUEST,
             )
         serializer = RescheduleSerializer(data=request.data)

@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import DashboardLayout from "@/components/DashboardLayout";
-import StatusBadge from "@/components/StatusBadge";
+import StatusBadge, { statusNote } from "@/components/StatusBadge";
 import {
   cancelAppointment,
   fetchMyAppointments,
@@ -20,7 +20,11 @@ function todayIso(): string {
 }
 
 function isUpcoming(a: ApiAppointment): boolean {
-  return a.status === "booked" && a.slot_date >= todayIso();
+  return (a.status === "pending" || a.status === "booked") && a.slot_date >= todayIso();
+}
+
+function isActionable(a: ApiAppointment): boolean {
+  return a.status === "pending" || a.status === "booked";
 }
 
 function AppointmentCard({
@@ -84,8 +88,22 @@ function AppointmentCard({
         Status: <StatusBadge status={appt.status} />
         {appt.reason ? ` · ${appt.reason}` : ""}
       </p>
+      {statusNote(appt.status) ? (
+        <p className={`status-note status-note-${appt.status}`}>{statusNote(appt.status)}</p>
+      ) : null}
+      <p className="meta">
+        {appt.consultation_type === "video" ? "Video call" : "In-person at clinic"}
+      </p>
+      {appt.status === "booked" && appt.consultation_type === "video" && appt.video_meeting_url ? (
+        <p style={{ marginTop: 8 }}>
+          <a className="btn" href={appt.video_meeting_url} target="_blank" rel="noreferrer">
+            Join Video
+          </a>{" "}
+          <span className="meta">Opens in a new tab, no app needed.</span>
+        </p>
+      ) : null}
       {error ? <p className="sample-note">{error}</p> : null}
-      {appt.status === "booked" ? (
+      {isActionable(appt) ? (
         <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 8 }}>
           <button className="btn btn-outline" onClick={onCancel} disabled={busy}>
             Cancel
@@ -99,7 +117,7 @@ function AppointmentCard({
           </button>
         </div>
       ) : null}
-      {rescheduling && appt.status === "booked" ? (
+      {rescheduling && isActionable(appt) ? (
         <div style={{ marginTop: 12 }}>
           <label htmlFor={`date-${appt.id}`}>New date</label>
           <input
@@ -171,7 +189,7 @@ export default function PatientDashboardPage() {
   return (
     <DashboardLayout title="Patient" nav={NAV} active="/patient">
       <h1>Patient dashboard</h1>
-      <p>Your appointments, upcoming first. Cancel or move one in one tap.</p>
+      <p>Your appointments, upcoming first. A new booking waits for the doctor — you will see Approved here once the doctor approves it.</p>
       {!loggedIn ? (
         <p className="sample-note">
           Please <Link href="/login">login</Link> to see your appointments.

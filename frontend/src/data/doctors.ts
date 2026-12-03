@@ -7,6 +7,8 @@ export type Doctor = {
   experienceYears: number;
   fee: number;
   rating: number;
+  photo_url?: string;
+  offers_video?: boolean;
 };
 
 /**

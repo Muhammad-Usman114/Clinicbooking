@@ -42,14 +42,15 @@ CLINICS = [
     ("Family Health Clinic", "Rawalpindi", "Satellite Town, Rawalpindi", "051-5550103"),
 ]
 
-# name, speciality, clinic, qualification, experience, fee
+# name, speciality, clinic, qualification, experience, fee, demo photo
+# Photos are demo portraits from randomuser.me, not the real doctors.
 DOCTORS = [
-    ("Ayesha Khan", "Cardiology", "City Care Clinic", "MBBS, FCPS (Cardiology)", 12, 2500),
-    ("Bilal Ahmed", "Dermatology", "Skin Health Centre", "MBBS, FCPS (Dermatology)", 8, 2000),
-    ("Sara Malik", "Pediatrics", "City Care Clinic", "MBBS, DCH", 10, 1800),
-    ("Usman Tariq", "Orthopedics", "Family Health Clinic", "MBBS, MS (Orthopedics)", 15, 3000),
-    ("Hina Shah", "General Physician", "Family Health Clinic", "MBBS, MD", 6, 1500),
-    ("Ahmed Raza", "Neurology", "Skin Health Centre", "MBBS, FCPS (Neurology)", 14, 3500),
+    ("Ayesha Khan", "Cardiology", "City Care Clinic", "MBBS, FCPS (Cardiology)", 12, 2500, "https://randomuser.me/api/portraits/women/44.jpg"),
+    ("Bilal Ahmed", "Dermatology", "Skin Health Centre", "MBBS, FCPS (Dermatology)", 8, 2000, "https://randomuser.me/api/portraits/men/32.jpg"),
+    ("Sara Malik", "Pediatrics", "City Care Clinic", "MBBS, DCH", 10, 1800, "https://randomuser.me/api/portraits/women/68.jpg"),
+    ("Usman Tariq", "Orthopedics", "Family Health Clinic", "MBBS, MS (Orthopedics)", 15, 3000, "https://randomuser.me/api/portraits/men/75.jpg"),
+    ("Hina Shah", "General Physician", "Family Health Clinic", "MBBS, MD", 6, 1500, "https://randomuser.me/api/portraits/women/12.jpg"),
+    ("Ahmed Raza", "Neurology", "Skin Health Centre", "MBBS, FCPS (Neurology)", 14, 3500, "https://randomuser.me/api/portraits/men/22.jpg"),
 ]
 
 SLOT_HOURS = [9, 10, 11, 12, 16, 17, 18]
@@ -77,7 +78,7 @@ class Command(BaseCommand):
             clinics[name] = clinic
 
         doctors = []
-        for full_name, spec_name, clinic_name, qualification, exp, fee in DOCTORS:
+        for full_name, spec_name, clinic_name, qualification, exp, fee, photo_url in DOCTORS:
             first, last = full_name.split(" ", 1)
             username = f"dr.{first.lower()}{last.lower()}"
             user, _ = User.objects.get_or_create(
@@ -93,6 +94,8 @@ class Command(BaseCommand):
                     "experience_years": exp,
                     "fee": fee,
                     "bio": f"Dr. {full_name} practises {spec_name} at {clinic_name}.",
+                    "photo_url": photo_url,
+                    "offers_video": True,
                     "is_available": True,
                 },
             )

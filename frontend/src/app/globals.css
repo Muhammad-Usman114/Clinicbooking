@@ -152,6 +152,12 @@ section h2 { color: var(--ink); margin-top: 32px; font-size: 24px; font-weight: 
   border: 2px solid var(--teal);
 }
 .avatar-lg { width: 84px; height: 84px; font-size: 26px; }
+/* Doctor photo: round, same size as the avatar, initials show on failure */
+.doc-photo {
+  width: 52px; height: 52px; border-radius: 50%; flex: 0 0 auto;
+  object-fit: cover; border: 2px solid var(--teal); background: var(--teal-soft);
+}
+.avatar-lg.doc-photo, img.doc-photo[width="84"] { width: 84px; height: 84px; }
 .stars { color: var(--amber); font-size: 14px; font-weight: 700; }
 .next-slot { color: var(--ink-2); font-size: 14px; margin-top: 10px; }
 .next-slot b { color: var(--teal-dark); }
@@ -237,7 +243,20 @@ button.chip { cursor: pointer; }
 .st-booked, .st-confirmed { background: var(--green-bg); color: var(--green); }
 .st-completed, .st-done { background: var(--teal-soft); color: var(--teal-dark); }
 .st-cancelled { background: var(--red-bg); color: var(--red); }
+.st-declined { background: var(--red-bg); color: var(--red); }
 .st-no_show, .st-pending { background: var(--amber-bg); color: var(--amber); }
+
+/* Plain status line under the badge, in the patient's own words */
+.status-note { font-size: 14px; font-weight: 700; margin: 6px 0 0; }
+.status-note-pending { color: var(--amber); }
+.status-note-booked { color: var(--green); }
+.status-note-declined { color: var(--red); }
+.status-note-cancelled { color: var(--red); }
+.status-note-completed { color: var(--teal-dark); }
+
+/* Consultation type choice on the booking page */
+.consult-choice { display: flex; gap: 16px; flex-wrap: wrap; margin-top: 8px; }
+.consult-choice .filter-option { font-size: 15px; font-weight: 600; }
 
 /* Doctor profile — main column + sticky booking box with teal border */
 .profile-layout { display: grid; grid-template-columns: 1fr 340px; gap: 20px; align-items: start; margin-top: 20px; }
