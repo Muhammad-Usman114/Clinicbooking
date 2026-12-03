@@ -251,6 +251,47 @@ export async function fetchSlots(
   return getJson<ApiTimeSlot[]>(`/slots/?doctor=${doctorId}&date=${date}`);
 }
 
+export type NextSlot = { date: string; start_time: string; end_time: string };
+
+function isoDay(offset: number): string {
+  const d = new Date();
+  d.setDate(d.getDate() + offset);
+  return d.toISOString().slice(0, 10);
+}
+
+/** First free slot for a doctor, today first, then the next 2 days.
+ * Returns null when nothing is free or the API is down — callers show
+ * the card without a next-slot line instead of failing. */
+export async function fetchNextSlot(doctorId: number): Promise<NextSlot | null> {
+  for (let offset = 0; offset < 3; offset++) {
+    try {
+      const slots = await fetchSlots(doctorId, isoDay(offset));
+      const free = slots.find((s) => !s.is_booked);
+      if (free) return { date: free.date, start_time: free.start_time, end_time: free.end_time };
+    } catch {
+      return null;
+    }
+  }
+  return null;
+}
+
+/** "09:00" -> "9:00 AM"; "16:30" -> "4:30 PM". */
+export function formatTime12h(t: string): string {
+  const [h, m] = t.split(":").map(Number);
+  const hour = h % 12 === 0 ? 12 : h % 12;
+  return `${hour}:${String(m).padStart(2, "0")} ${h < 12 ? "AM" : "PM"}`;
+}
+
+/** "2026-12-03" -> "Today" / "Tomorrow" / "Fri, 5 Dec". */
+export function formatDayLabel(dateIso: string): string {
+  const today = isoDay(0);
+  const tomorrow = isoDay(1);
+  if (dateIso === today) return "Today";
+  if (dateIso === tomorrow) return "Tomorrow";
+  const d = new Date(`${dateIso}T12:00:00`);
+  return d.toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" });
+}
+
 export async function fetchSpecialities(): Promise<ApiSpeciality[]> {
   return getJson<ApiSpeciality[]>("/specialities/");
 }

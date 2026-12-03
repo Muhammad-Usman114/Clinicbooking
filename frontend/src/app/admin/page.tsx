@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
+import DashboardLayout from "@/components/DashboardLayout";
 import {
   createClinic,
   createSpeciality,
@@ -106,8 +107,20 @@ export default function AdminDashboardPage() {
   }
 
   return (
-    <div className="container page">
+    <DashboardLayout
+      title="Admin"
+      active="/admin"
+      nav={[
+        { href: "/admin", label: "Overview" },
+        { href: "/admin#doctors", label: "Doctors" },
+        { href: "/admin#clinics", label: "Clinics" },
+        { href: "/admin#specialities", label: "Specialities" },
+        { href: "/admin#appointments", label: "Appointments" },
+        { href: "/admin#users", label: "Users" },
+      ]}
+    >
       <h1>Admin dashboard</h1>
+      <p>Clinic numbers first, then the tables that run the clinic.</p>
       {error ? <p className="sample-note">{error}</p> : null}
 
       {stats ? (
@@ -123,20 +136,24 @@ export default function AdminDashboardPage() {
         </div>
       ) : null}
 
-      <DoctorsSection doctors={doctors} onChanged={setDoctors} />
-      <ClinicsSection
-        clinics={clinics}
-        onChanged={setClinics}
-        onError={setError}
-      />
-      <SpecialitiesSection
-        specialities={specialities}
-        onChanged={setSpecialities}
-        onError={setError}
-      />
-      <AppointmentsSection appointments={appointments} onChanged={setAppointments} />
-      <UsersSection users={users} onChanged={setUsers} onError={setError} />
-    </div>
+      <div id="doctors"><DoctorsSection doctors={doctors} onChanged={setDoctors} /></div>
+      <div id="clinics">
+        <ClinicsSection
+          clinics={clinics}
+          onChanged={setClinics}
+          onError={setError}
+        />
+      </div>
+      <div id="specialities">
+        <SpecialitiesSection
+          specialities={specialities}
+          onChanged={setSpecialities}
+          onError={setError}
+        />
+      </div>
+      <div id="appointments"><AppointmentsSection appointments={appointments} onChanged={setAppointments} /></div>
+      <div id="users"><UsersSection users={users} onChanged={setUsers} onError={setError} /></div>
+    </DashboardLayout>
   );
 }
 

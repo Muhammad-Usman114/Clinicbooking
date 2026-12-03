@@ -64,7 +64,25 @@ table with activate/deactivate (`POST /api/users/<id>/set-active/`).
 The doctor's "today" list now shows booked appointments only. The deep-teal
 theme is unchanged.
 
-Day 5 will add: deployment, live demo and README polish.
+## Day 5 status
+
+Day 5 is a UI fix to match the approved design (the Day 1–4 build worked
+but did not look like the design Usman approved). Fonts are now Outfit
+headings + DM Sans body. Home has the deep-slate navy hero band with the
+search inside it, speciality tiles, top-rated doctors with their next free
+slot, How it works in 3 steps, and a trust strip. Doctor cards have an
+avatar circle with initials, stars, fee on the right and the next free slot.
+Find Doctors has a left filter sidebar (speciality, city, fee range,
+available today), active filters as teal chips, a result count and sorting.
+The doctor profile has an avatar header and a sticky booking box with a
+teal border, a 7-day date strip and a slot grid. Login/Register use a
+centred card on a mint background. Patient, doctor and admin dashboards
+share one slate-sidebar layout. No gradients or glass effects — flat,
+readable and user friendly. All booking, auth, review and admin behaviour
+is unchanged.
+
+Day 6 will add: advanced search filters and availability management
+(moved from Day 5).
 
 ## Backend setup
 

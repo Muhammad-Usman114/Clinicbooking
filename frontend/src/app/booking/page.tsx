@@ -7,6 +7,7 @@ import {
   createAppointment,
   fetchDoctors,
   fetchSlots,
+  formatTime12h,
   isLoggedIn,
   type ApiDoctor,
   type ApiTimeSlot,
@@ -16,16 +17,15 @@ function todayIso(): string {
   return new Date().toISOString().slice(0, 10);
 }
 
-function shortTime(t: string): string {
-  return t.slice(0, 5);
-}
-
+/** Booking flow (approved design): 3 short steps, one column, one teal
+ * button per step. Step 1 pick a slot, step 2 details, step 3 confirm. */
 function BookingForm() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const [doctors, setDoctors] = useState<ApiDoctor[]>([]);
   const [doctorId, setDoctorId] = useState(searchParams.get("doctor") ?? "");
-  const [date, setDate] = useState(todayIso());
+  const [date, setDate] = useState(searchParams.get("date") ?? todayIso());
+  const [initialSlot] = useState(searchParams.get("slot") ?? "");
   const [slots, setSlots] = useState<ApiTimeSlot[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
@@ -53,13 +53,18 @@ function BookingForm() {
       .then((data) => {
         setSlots(data);
         setError("");
+        if (initialSlot) {
+          const pre = data.find((s) => String(s.id) === initialSlot && !s.is_booked);
+          if (pre) setSlotId(pre.id);
+        }
       })
       .catch(() => setError("Could not load time slots. Is the Django backend running?"))
       .finally(() => setLoading(false));
-  }, [doctorId, date]);
+  }, [doctorId, date, initialSlot]);
 
   const selectedDoctor = doctors.find((d) => String(d.id) === doctorId);
   const selectedSlot = slots.find((s) => s.id === slotId);
+  const step = booked ? 3 : selectedSlot ? 2 : 1;
 
   async function confirmBooking() {
     if (!selectedSlot) return;
@@ -83,9 +88,16 @@ function BookingForm() {
   }
 
   return (
-    <div className="container page">
+    <div className="container page" style={{ maxWidth: 760 }}>
       <h1>Book an appointment</h1>
       <p>Pick a doctor and a date to see real time slots from the clinic API. Booked slots are shown as unavailable.</p>
+
+      <div className="chips" aria-label="Booking steps" style={{ marginTop: 16 }}>
+        <span className={`chip${step >= 1 ? " on" : ""}`}>1 · Slot{step > 1 ? " ✓" : ""}</span>
+        <span className={`chip${step >= 2 ? " on" : ""}`}>2 · Details{step > 2 ? " ✓" : ""}</span>
+        <span className={`chip${step >= 3 ? " on" : ""}`}>3 · Confirm</span>
+      </div>
+
       {!loggedIn ? (
         <p className="sample-note">
           Please <Link href="/login">login</Link> or{" "}
@@ -99,7 +111,7 @@ function BookingForm() {
         id="doctor"
         value={doctorId}
         onChange={(e) => setDoctorId(e.target.value)}
-        style={{ width: "100%", maxWidth: 420, padding: "10px 12px", border: "1px solid var(--line)", borderRadius: 8, fontSize: 15 }}
+        style={{ width: "100%", maxWidth: 420 }}
       >
         <option value="">Choose a doctor</option>
         {doctors.map((d) => (
@@ -117,15 +129,15 @@ function BookingForm() {
           <p style={{ marginTop: 20 }}>Choose a time slot{selectedDoctor ? ` with ${selectedDoctor.name}` : ""} on {date}:</p>
           {loading ? <p>Loading slots…</p> : null}
           {!loading && slots.length === 0 ? <p>No slots for this doctor on this date yet.</p> : null}
-          <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+          <div className="slot-grid">
             {slots.map((s) => (
               <button
                 key={s.id}
                 disabled={s.is_booked}
-                className={s.is_booked ? "slot-booked" : slotId === s.id ? "btn" : "btn btn-outline"}
+                className={`slot ${s.is_booked ? "slot-booked" : slotId === s.id ? "slot-sel" : "slot-avail"}`}
                 onClick={() => { setSlotId(s.id); setBooked(false); }}
               >
-                {shortTime(s.start_time)}{s.is_booked ? " · Booked" : ""}
+                {formatTime12h(s.start_time)}{s.is_booked ? " · Booked" : ""}
               </button>
             ))}
           </div>
@@ -134,6 +146,12 @@ function BookingForm() {
 
       {selectedSlot ? (
         <>
+          <div className="summary-box">
+            <div className="rowline"><span>Doctor</span><b>{selectedDoctor?.name}</b></div>
+            <div className="rowline"><span>Date</span><b>{selectedSlot.date}</b></div>
+            <div className="rowline"><span>Time</span><b>{formatTime12h(selectedSlot.start_time)} – {formatTime12h(selectedSlot.end_time)}</b></div>
+            <div className="rowline"><span>Fee (pay at clinic)</span><b>Rs {selectedDoctor ? Number(selectedDoctor.fee) : ""}</b></div>
+          </div>
           <label htmlFor="reason">Reason for visit (optional)</label>
           <input
             id="reason"
@@ -144,14 +162,14 @@ function BookingForm() {
           />
           <p style={{ marginTop: 16 }}>
             <button className="btn" onClick={confirmBooking} disabled={booking || !loggedIn}>
-              {booking ? "Booking…" : `Confirm ${shortTime(selectedSlot.start_time)} appointment`}
+              {booking ? "Booking…" : `Confirm ${formatTime12h(selectedSlot.start_time)} appointment`}
             </button>
           </p>
         </>
       ) : null}
       {booked && selectedSlot ? (
-        <p style={{ color: "#0f766e", fontWeight: 600 }}>
-          Appointment booked with {selectedDoctor?.name} for {shortTime(selectedSlot.start_time)} on {selectedSlot.date}.{" "}
+        <p style={{ color: "var(--green)", fontWeight: 700 }}>
+          Appointment booked with {selectedDoctor?.name} for {formatTime12h(selectedSlot.start_time)} on {selectedSlot.date}.{" "}
           <Link href="/patient">View it on your patient dashboard</Link>.
         </p>
       ) : null}

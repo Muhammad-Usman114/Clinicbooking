@@ -2,10 +2,13 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
+import DashboardLayout from "@/components/DashboardLayout";
+import StatusBadge from "@/components/StatusBadge";
 import {
   cancelAppointment,
   fetchMyAppointments,
   fetchSlots,
+  formatTime12h,
   isLoggedIn,
   rescheduleAppointment,
   type ApiAppointment,
@@ -14,10 +17,6 @@ import {
 
 function todayIso(): string {
   return new Date().toISOString().slice(0, 10);
-}
-
-function shortTime(t: string): string {
-  return t.slice(0, 5);
 }
 
 function isUpcoming(a: ApiAppointment): boolean {
@@ -79,10 +78,10 @@ function AppointmentCard({
     <div className="card">
       <h3>Dr. {appt.doctor_name}</h3>
       <p className="meta">
-        {appt.slot_date} at {shortTime(appt.slot_start_time)} – {shortTime(appt.slot_end_time)}
+        {appt.slot_date} at {formatTime12h(appt.slot_start_time)} – {formatTime12h(appt.slot_end_time)}
       </p>
       <p className="meta">
-        Status: <span className="badge">{appt.status}</span>
+        Status: <StatusBadge status={appt.status} />
         {appt.reason ? ` · ${appt.reason}` : ""}
       </p>
       {error ? <p className="sample-note">{error}</p> : null}
@@ -111,15 +110,15 @@ function AppointmentCard({
           />
           {slotsLoading ? <p>Loading slots…</p> : null}
           {!slotsLoading && slots.length === 0 ? <p>No slots on this date.</p> : null}
-          <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 8 }}>
+          <div className="slot-grid">
             {slots.map((s) => (
               <button
                 key={s.id}
                 disabled={s.is_booked}
-                className={s.is_booked ? "slot-booked" : newSlotId === s.id ? "btn" : "btn btn-outline"}
+                className={`slot ${s.is_booked ? "slot-booked" : newSlotId === s.id ? "slot-sel" : "slot-avail"}`}
                 onClick={() => setNewSlotId(s.id)}
               >
-                {shortTime(s.start_time)}{s.is_booked ? " · Booked" : ""}
+                {formatTime12h(s.start_time)}{s.is_booked ? " · Booked" : ""}
               </button>
             ))}
           </div>
@@ -135,6 +134,13 @@ function AppointmentCard({
     </div>
   );
 }
+
+const NAV = [
+  { href: "/patient", label: "My Appointments" },
+  { href: "/booking", label: "Book again" },
+  { href: "/find-doctors", label: "Find Doctors" },
+  { href: "/", label: "Home" },
+];
 
 export default function PatientDashboardPage() {
   const [appointments, setAppointments] = useState<ApiAppointment[]>([]);
@@ -163,8 +169,9 @@ export default function PatientDashboardPage() {
   const past = appointments.filter((a) => !isUpcoming(a));
 
   return (
-    <div className="container page">
+    <DashboardLayout title="Patient" nav={NAV} active="/patient">
       <h1>Patient dashboard</h1>
+      <p>Your appointments, upcoming first. Cancel or move one in one tap.</p>
       {!loggedIn ? (
         <p className="sample-note">
           Please <Link href="/login">login</Link> to see your appointments.
@@ -175,6 +182,12 @@ export default function PatientDashboardPage() {
 
       {!loading && loggedIn ? (
         <>
+          <div className="dash-stats">
+            <div className="dash-stat"><b>{upcoming.length}</b><span>Upcoming</span></div>
+            <div className="dash-stat"><b>{appointments.length}</b><span>Total visits</span></div>
+            <div className="dash-stat"><b>{past.length}</b><span>Past / cancelled</span></div>
+          </div>
+
           <h2>Upcoming appointments</h2>
           {upcoming.length === 0 ? (
             <p>
@@ -201,6 +214,6 @@ export default function PatientDashboardPage() {
           )}
         </>
       ) : null}
-    </div>
+    </DashboardLayout>
   );
 }

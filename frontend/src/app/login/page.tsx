@@ -32,9 +32,11 @@ export default function LoginPage() {
   }
 
   return (
-    <div className="container page">
-      <h1>Login</h1>
-      <p>Log in with the username and password you registered with.</p>
+    <div className="auth-wrap">
+      <div className="auth-card">
+        <Link href="/" className="logo">Clinic<span>Book</span></Link>
+        <h1>Login</h1>
+        <p>Log in with the username and password you registered with.</p>
       {error ? <p className="sample-note">{error}</p> : null}
       <form onSubmit={onSubmit}>
         <label htmlFor="username">Username</label>
@@ -64,6 +66,7 @@ export default function LoginPage() {
       <p>
         No account yet? <Link href="/register">Create one</Link>.
       </p>
+      </div>
     </div>
   );
 }

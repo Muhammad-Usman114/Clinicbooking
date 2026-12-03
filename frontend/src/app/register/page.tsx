@@ -54,12 +54,14 @@ export default function RegisterPage() {
   }
 
   return (
-    <div className="container page">
-      <h1>Create an account</h1>
-      <p>
-        Patients book appointments. Doctors register with a speciality and see
-        their appointments for today.
-      </p>
+    <div className="auth-wrap">
+      <div className="auth-card">
+        <Link href="/" className="logo">Clinic<span>Book</span></Link>
+        <h1>Create an account</h1>
+        <p>
+          Patients book appointments. Doctors register with a speciality and see
+          their appointments for today.
+        </p>
       {error ? <p className="sample-note">{error}</p> : null}
       <form onSubmit={onSubmit}>
         <label htmlFor="first_name">First name</label>
@@ -155,6 +157,7 @@ export default function RegisterPage() {
       <p>
         Already have an account? <Link href="/login">Login</Link>.
       </p>
+      </div>
     </div>
   );
 }
